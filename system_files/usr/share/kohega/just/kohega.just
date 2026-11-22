@@ -204,7 +204,7 @@ setup-sudoers:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/screenprofilercmd, /usr/bin/screenprofilerback, /usr/bin/screenprofilerswap" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
+    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/screenprofilercmd, /usr/bin/screenprofilerback, /usr/bin/screenprofilerswap, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
 
     sudo chmod 440 /etc/sudoers.d/"$USER"
     sudo visudo -cf /etc/sudoers.d/"$USER"
@@ -273,7 +273,7 @@ restore-khg: install-system-flatpaks
     just wol
     just setup-fstab
     just setup-ssh
-    just setup-sudoer
+    just setup-sudoers
 
     sudo systemctl daemon-reload
     sudo udevadm control --reload-rules && sudo udevadm trigger

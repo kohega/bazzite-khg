@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dofus - Migiumi (Eniripsa)
+Exec=true
+NoDisplay=true
+Icon=/var/home/kohega/.local/share/dofus-icons/35421818.png
+StartupWMClass=Dofus.x64-35421818

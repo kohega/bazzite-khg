@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dofus - Nekoyumi (Ecaflip)
+Exec=true
+NoDisplay=true
+Icon=/var/home/kohega/.local/share/dofus-icons/152948564.png
+StartupWMClass=Dofus.x64-152948564

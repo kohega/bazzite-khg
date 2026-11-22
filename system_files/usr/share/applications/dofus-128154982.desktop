@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dofus - Higashiumi (Zobal)
+Exec=true
+NoDisplay=true
+Icon=/var/home/kohega/.local/share/dofus-icons/128154982.png
+StartupWMClass=Dofus.x64-128154982

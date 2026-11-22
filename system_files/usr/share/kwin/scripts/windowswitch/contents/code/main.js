@@ -1,3 +1,14 @@
+// windowswitch (insidewhy/kwin-window-switch), updated with Skip windows, alt-tab/alt-esc
+const IGNORE_CLASSES = ["ganymede"];
+const SKIP_MINIMIZED = true;
+
+function eligible(w, desktop) {
+  if (w.desktopWindow || w.skipSwitcher) return false;
+  if (SKIP_MINIMIZED && w.minimized) return false;
+  if (IGNORE_CLASSES.includes(String(w.resourceClass).toLowerCase())) return false;
+  return w.desktops.includes(desktop);
+}
+
 function selectNextWindow(direction) {
   const windowList = workspace.windowList();
   const desktop = workspace.currentDesktop;
@@ -13,7 +24,7 @@ function selectNextWindow(direction) {
 
   // Trouver la prochaine fenêtre dans la direction spécifiée
   for (let i = currentIdx + direction; (i >= 0 && i < windowList.length); i += direction) {
-    if (!windowList[i].desktopWindow && windowList[i].desktops.includes(desktop)) {
+    if (eligible(windowList[i], desktop)) {
       workspace.activeWindow = windowList[i];
       return;
     }
@@ -21,7 +32,7 @@ function selectNextWindow(direction) {
 
   // Si aucune fenêtre trouvée dans la direction, revenir au début ou à la fin
   for (let i = direction > 0 ? 0 : windowList.length - 1; (i >= 0 && i < windowList.length); i += direction) {
-    if (!windowList[i].desktopWindow && windowList[i].desktops.includes(desktop)) {
+    if (eligible(windowList[i], desktop)) {
       workspace.activeWindow = windowList[i];
       return;
     }
