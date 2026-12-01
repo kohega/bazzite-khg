@@ -3,5 +3,5 @@ Type=Application
 Name=Dofus - Sotoumi (Pandawa)
 Exec=true
 NoDisplay=true
-Icon=/var/home/kohega/.local/share/dofus-icons/38232369.png
+Icon=/usr/share/pixmaps/dofus-38232369.png
 StartupWMClass=Dofus.x64-38232369

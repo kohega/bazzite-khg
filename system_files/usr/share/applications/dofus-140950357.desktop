@@ -3,5 +3,5 @@ Type=Application
 Name=Dofus - Hidariumi (Steamer)
 Exec=true
 NoDisplay=true
-Icon=/var/home/kohega/.local/share/dofus-icons/140950357.png
+Icon=/usr/share/pixmaps/dofus-140950357.png
 StartupWMClass=Dofus.x64-140950357

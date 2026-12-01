@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dofus - Uchiumi (Feca, main)
+Exec=true
+NoDisplay=true
+Icon=/usr/share/pixmaps/dofus-122152715.png
+StartupWMClass=Dofus.x64-122152715
