@@ -112,9 +112,9 @@ Run them with `ujust <recipe>`.
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
-| `fix-bt` | Restart Bluetooth |
+| `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
-| `clean` | Remove unused images, Flatpaks and old deployments |
+| `clean` | Remove unused images, Flatpaks and old deployments, empty `~/.cache`, trim system logs and drop the RAM cache |
 
 ## Samba
 
