@@ -219,8 +219,8 @@ install-discord-rpc:
     cd /tmp/discord-rpc && chmod +x install.sh && ./install.sh
 
 [positional-arguments]
-install-dofus-manager *args:
-    /usr/bin/install-dofus-manager "$@"
+dofus-manager *args:
+    /usr/bin/dofus-manager "$@"
 
 setup-sudoers:
     #!/usr/bin/env bash
