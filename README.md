@@ -2,7 +2,7 @@
 
 ## Purpose
 
-My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/) (`bazzite:stable`). It started as a personal image for my HTPC, running the desktop variant because I use [flex-launcher](https://github.com/complexlogic/flex-launcher) as a home launcher. It now runs on all my PCs except the Steam Deck.
+My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/) (`bazzite:stable`). It started as a personal image for my HTPC, running the desktop variant. It now runs on all my PCs except the Steam Deck.
 
 ## System changes
 
@@ -77,7 +77,6 @@ The screen profile scripts ([screenprofilerswap](https://github.com/kohega/scree
 | Haruna | Video player |
 | Audacity | Audio editor |
 | LSP plugins | Audio effect plugins (LV2) |
-| Flex Launcher | 10-foot home screen for the HTPC |
 | OmniRCM | Nintendo Switch payload injector |
 | scrcpy | Control an Android device from the PC |
 
