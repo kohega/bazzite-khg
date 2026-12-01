@@ -9,70 +9,74 @@ install-appimages:
     #!/usr/bin/env bash
     set -euo pipefail
 
+    APP_DIR="$HOME/Applications"
     DOWNLOAD_DIR="${XDG_DOWNLOAD_DIR:-${HOME}/Downloads}"
     [ ! -d "$DOWNLOAD_DIR" ] && DOWNLOAD_DIR="$HOME"
 
     # Install Gear Lever if not installed
     flatpak list | grep -q "it.mijorus.gearlever" || flatpak --user -y install it.mijorus.gearlever
 
-    while IFS=, read -r name url; do
-      [ -z "$name" -o -z "$url" ] && continue
-      echo "Processing $name..."
+    gearlever() { flatpak run it.mijorus.gearlever "$@" < /dev/null; }
+    list_appimages() { find "$APP_DIR" -maxdepth 1 -iname '*.appimage' 2> /dev/null | sort; }
 
-      # Skip if installed
-      if flatpak run it.mijorus.gearlever --list-installed | grep -qi "$name"; then
-        echo "$name already installed"
-        continue
-      fi
+    # The first column is the file name Gear Lever gives the app in ~/Applications
+    while IFS=, read -r name url <&3 || [[ -n "${name:-}" ]]; do
+        [[ -z "$name" || -z "$url" ]] && continue
+        echo "Processing $name..."
+        app_path="$APP_DIR/${name}.appimage"
 
-      # Initialize variables for update source
-      repo=""
-      release_file_pattern=""
-
-      # Handle GitHub URLs
-      if [[ "$url" =~ github.com/([^/]+/[^/]+)/releases/download/ ]]; then
-        repo="${BASH_REMATCH[1]}"
-        # Extract the release file pattern from the URL
-        release_file_pattern=$(echo "$url" | grep -oE '[^/]+$' | sed 's/\*/\*/g')
-        # Resolve wildcard URL for GitHub
-        if [[ "$url" == *"*"* ]]; then
-          pattern=$(echo "$release_file_pattern" | sed 's/\./\\./g; s/\*/.*/g')
-          assets_url="https://api.github.com/repos/$repo/releases"
-          url=$(curl -sL -H "User-Agent: kohega-appimage-installer" "$assets_url" | \
-                jq -r ".[].assets[].browser_download_url" | \
-                grep -E "$pattern" | \
-                head -n1)
-          [ -z "$url" ] && { echo "No matching release found for $name"; continue; }
+        repo=""
+        pattern=""
+        if [[ "$url" =~ github\.com/([^/]+/[^/]+)/releases/download/[^/]+/([^/]+)$ ]]; then
+            repo="${BASH_REMATCH[1]}"
+            pattern="${BASH_REMATCH[2]}"
         fi
-      fi
 
-      # Download and install
-      appimage="$DOWNLOAD_DIR/${name}.AppImage"
-      if aria2c --dir="$(dirname "$appimage")" --out="$(basename "$appimage")" --max-tries=3 --connect-timeout=30 "$url" && \
-        chmod +x "$appimage" && \
-        flatpak run it.mijorus.gearlever --integrate "$appimage" -y; then
-        echo "$name integrated successfully."
-
-        # Find the AppImage path in Gear Lever's Applications directory
-        app_path="${HOME}/Applications/${name}.appimage"
-
-        # Set update source for GitHub AppImages
-        if [ -n "$repo" ] && [ -n "$release_file_pattern" ]; then
-          echo "Setting update source for $name..."
-          flatpak run it.mijorus.gearlever --set-update-source "$app_path" \
-            --manager GithubUpdater \
-            repo="$repo" \
-            repo_filename="$release_file_pattern" \
-            allow_prereleases=false
-          echo "Update source configured for $name."
+        if [[ -f "$app_path" ]]; then
+            echo "$name already installed"
         else
-          echo "No update source configured for $name (not a GitHub AppImage)."
+            download_url="$url"
+            # Resolve wildcard URL: latest stable release holding a matching file
+            if [[ -n "$repo" && "$url" == *"*"* ]]; then
+                regex="^$(sed 's/\./\\./g; s/\*/.*/g' <<< "$pattern")\$"
+                download_url=$(curl -fsSL -H "User-Agent: appimage-installer" "https://api.github.com/repos/$repo/releases" |
+                    jq -r --arg re "$regex" 'first(.[] | select((.draft or .prerelease) | not) | .assets[] | select(.name | test($re)) | .browser_download_url) // empty') || download_url=""
+                if [[ -z "$download_url" ]]; then
+                    echo "No matching release found for $name"
+                    continue
+                fi
+            fi
+
+            appimage="$DOWNLOAD_DIR/${name}.AppImage"
+            before=$(list_appimages)
+            if aria2c --dir="$DOWNLOAD_DIR" --out="${name}.AppImage" --allow-overwrite=true --max-tries=3 --connect-timeout=30 "$download_url" < /dev/null &&
+                chmod +x "$appimage" &&
+                gearlever --integrate "$appimage" -y; then
+                echo "$name integrated successfully."
+                new_path=$(comm -13 <(echo "$before") <(list_appimages) | sed -n '1p')
+                if [[ -n "$new_path" && "$new_path" != "$app_path" ]]; then
+                    echo "WARNING: $name was saved as $(basename "$new_path"), update the list"
+                    app_path="$new_path"
+                fi
+            else
+                echo "Failed to install $name"
+            fi
+            rm -f "$appimage"
         fi
-      else
-        echo "Failed to install $name"
-      fi
-      rm -f "$appimage"
-    done < /usr/share/kohega/appimages
+
+        [[ -f "$app_path" ]] || continue
+
+        if [[ -n "$repo" ]]; then
+            source_options=(GithubUpdater "repo=$repo" "repo_filename=$pattern" allow_prereleases=false)
+        else
+            source_options=(StaticFileUpdater "url=$url")
+        fi
+        if gearlever --set-update-source "$app_path" --manager "${source_options[@]}"; then
+            echo "Update source configured for $name."
+        else
+            echo "Failed to set the update source for $name"
+        fi
+    done 3< /usr/share/kohega/appimages
 
     echo "AppImages installation and update source configuration complete."
     echo "Restart Gear Lever GUI to see the changes."
