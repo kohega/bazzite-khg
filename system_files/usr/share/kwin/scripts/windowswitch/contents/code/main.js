@@ -1,11 +1,11 @@
-// windowswitch (insidewhy/kwin-window-switch), updated with Skip windows, alt-tab/alt-esc
-const IGNORE_CLASSES = ["ganymede"];
+// windowswitch (insidewhy/kwin-window-switch), version modifiée :
+// saute aussi les fenêtres marquées « Ignorer le sélecteur de fenêtres » (règle KWin, ex. Ganymède)
+// et, si SKIP_MINIMIZED est vrai, les fenêtres minimisées.
 const SKIP_MINIMIZED = true;
 
 function eligible(w, desktop) {
   if (w.desktopWindow || w.skipSwitcher) return false;
   if (SKIP_MINIMIZED && w.minimized) return false;
-  if (IGNORE_CLASSES.includes(String(w.resourceClass).toLowerCase())) return false;
   return w.desktops.includes(desktop);
 }
 
