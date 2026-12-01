@@ -30,77 +30,88 @@ Now running on all my PCs except Steam Deck.
 
 [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
 
-## Layered
+## Installed on top of Bazzite
 
-### Productivity and Utilities
-| Application  | Description                                                      |
-|--------------|------------------------------------------------------------------|
-| BleachBit    | System cleaner to free space and protect privacy.                |
-| Lact         | Tool to manage keyboard shortcuts on Linux.                      |
-| merkuro      | Calendar application for KDE.                                   |
-| NAPS2                     | Tool for scanning documents.                                     |
-| epson-inkjet-printer-escpr| Printer driver for Epson inkjet printers.                        |
-| Citrix           |  Access virtual applications and desktops .                   |
+The package list is in [install_packages.sh](build_files/install_packages.sh).
 
-### Internet and Network
-| Application       | Description                                                      |
-|-------------------|------------------------------------------------------------------|
-| Discord           | Voice and text messaging app for communities.                   |
-| FileZilla         | FTP, FTPS, and SFTP client for file transfers.                  |
-| Firefox           | Open-source web browser.                                         |
-| Thunderbird       | Open-source e-mail client.                                         |
-| qBittorrent       | Open-source BitTorrent client.                                  |
-| Syncthing         | Decentralized file synchronization tool.                        |
-| Eddie-UI          | AirVPN client.                                                  |
-| zerotier-one      | Tool for creating virtual networks.                             |
+### Productivity and utilities
+| Application | Description |
+|---|---|
+| BleachBit | System cleaner that frees space and protects privacy |
+| NAPS2 | Document scanning |
+| Merkuro (with Akonadi and KDE PIM) | Calendar for KDE |
+| Citrix Workspace | Access to virtual applications and desktops |
+| Canon and Epson drivers | Canon IJ (cnijfilter2) and Epson ESC/P-R printer drivers |
+| Microsoft core fonts | msttcore fonts |
 
-### Multimedia
-| Application               | Description                                                      |
-|----------------------------|------------------------------------------------------------------|
-| Audacity                   | Open-source audio editor.                                        |
-| Heroic Games Launcher (bin)| Game launcher for Epic Games and GOG on Linux.                   |
-| Kodi                       | Media center for organizing and playing movies, music, etc.     |
-| kodi-inputstream-adaptive  | Kodi plugin for adaptive streaming playback.                    |
-| Flex-Launcher              | 10-foot HTPC application launcher.                    |
+### Internet and network
+| Application | Description |
+|---|---|
+| Firefox | Web browser |
+| Thunderbird | E-mail client |
+| Discord | Voice and text chat |
+| FileZilla | FTP, FTPS and SFTP client |
+| qBittorrent | BitTorrent client |
+| aria2 | Command-line downloader |
+| Syncthing | File synchronization |
+| ZeroTier | Virtual networks |
+| Eddie | AirVPN client |
 
-### Development and Libraries
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | gh                        | Command-line tool to interact with GitHub.                       |
- | inih                      | Library for parsing INI files.                                  |
- | SDL2_ttf                  | Library for rendering TrueType fonts with SDL2.                 |
- | SDL2_image                | Library for loading images (PNG, JPEG, etc.) with SDL2.         |
- | python-elevate            | Python library for elevating privileges.                        |
- | python-keyboard           | Python library for keyboard control.                            |
- | python-pyv4l2             | Python bindings for Video4Linux2.                                |
- | opencv                    | Open-source computer vision library.                            |
- | opencv-devel              | Development files for OpenCV.                                   |
- | v4l-utils                 | Video4Linux utilities.                                           |
+### Gaming, streaming and multimedia
+| Application | Description |
+|---|---|
+| Heroic Games Launcher | Epic Games, GOG and Amazon games |
+| Faugus Launcher | Launcher for Windows games with Proton |
+| Sunshine (beta) | Game streaming host for Moonlight |
+| LACT | GPU control: clocks, power limit and fan curves |
+| Kodi (with inputstream.adaptive) | Media center |
+| Haruna | Video player |
+| Audacity | Audio editor |
+| LSP plugins | Audio effect plugins (LV2) |
+| Flex Launcher | 10-foot home screen for the HTPC |
+| OmniRCM | Nintendo Switch payload injector |
+| scrcpy | Control an Android device from the PC |
 
+### KDE applications
+| Application | Description |
+|---|---|
+| Konsole | Terminal |
+| KCalc | Calculator |
+| KRename | Batch file renaming |
+| Okular | Document viewer |
+| Gwenview | Image viewer |
+| Kvantum | Qt theme engine |
 
-### Virtualization and System Administration
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | virt-manager              | Graphical interface for managing virtual machines (KVM/QEMU).   |
- | gamemode                  | Tool to optimize system performance for games.                  |
+### System and development
+| Application | Description |
+|---|---|
+| virt-manager | Virtual machines (KVM/QEMU) |
+| gh | GitHub command line |
+| ydotool | Keyboard and mouse automation |
+| Gaze | Face authentication, an alternative to Windows Hello |
 
-### System and Terminal Tools
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | aria2c                    | Command-line tool for downloading files (HTTP, FTP, etc.).      |
- | scrcpy                    | Tool to control an Android device from a PC.                    |
- | gaze                     | Tool for facial recognition. Windows Hello alternative            |
- | msttcore-fonts-installer  | Microsoft core fonts installer.                                  |
+Eddie and OmniRCM are downloaded from their latest release at build time.
 
-### KDE Applications
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | kcalc                     | Scientific calculator for KDE.                                  |
- | konsole                   | Terminal emulator for KDE.                                      |
- | kate                      | Advanced text editor for KDE.                                    |
- | krename                   | Batch file renaming tool.                                        |
- | okular                    | Universal document viewer (PDF, EPUB, images, etc.).            |
- | gwenview                  | Image viewer for KDE.                                            |
- | ark                       | Archiving tool for KDE.                                          |
- | kget                      | Download manager for KDE.                                        |
- | kvantum                   | Tool for customizing Qt application styles.                     
+## ujust recipes
+
+Run them with `ujust <recipe>`.
+
+| Recipe | Action |
+|---|---|
+| `restore-khg` | Restore the main PC (dotfiles, services, firewall and the setup recipes below) |
+| `install-system-flatpaks` | Install the [Flatpak list](system_files/usr/share/kohega/flatpaks) |
+| `install-appimages` | Install the [AppImage list](system_files/usr/share/kohega/appimages) through Gear Lever |
+| `setup-fstab` | Add the data, video and network drives |
+| `setup-ssh` | Set the SSH port |
+| `setup-sudoers` | Allow selected commands without a password |
+| `virtual-display` | Add a virtual display from the EDID file |
+| `enable-amdgpu-oc` | Enable AMD GPU overclocking |
+| `install-spotx` | Patch the Spotify Flatpak with SpotX |
+| `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
+| `fix-bt` | Restart Bluetooth |
+| `fix-webcam` | Restart the webcam driver |
+| `clean` | Remove unused images, Flatpaks and old deployments |
+
+## Samba
+
+`/data`, `/videos` and `/games` are shared with the `kohega` user only. Set its password once with `sudo smbpasswd -a kohega`.

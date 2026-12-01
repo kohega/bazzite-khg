@@ -88,7 +88,8 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=https://packages.gundulabs.com/keys/gundulabs-repo.asc
 EOF
-dnf makecache
+# -y accepts the new repository keys
+dnf5 makecache -y
 
 log "Install layered applications"
 LAYERED_PACKAGES=(
