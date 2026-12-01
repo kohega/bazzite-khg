@@ -87,6 +87,7 @@ fix-bt:
     sudo rfkill unblock all
     sudo rmmod btusb
     sudo modprobe btusb
+    sudo systemctl restart bluetooth
     echo "Bluetooth fix complete."
 
 # Restart Webcam to fix issues
@@ -100,7 +101,7 @@ fix-webcam:
     sudo modprobe uvcvideo
     echo "Webcam fix complete."
 
-# Clean up old packages and container images
+# Clean up old packages, container images, caches and logs
 clean:
     #!/usr/bin/env bash
     # Pas de -e : une commande en échec ne doit pas bloquer les suivantes
@@ -118,6 +119,18 @@ clean:
         nix-collect-garbage -d
         sudo -i nix-collect-garbage -d
     fi
+
+    echo "Cleaning user cache..."
+    if [[ -d "$HOME/.cache" ]]; then
+        find "$HOME/.cache/" -xdev -mindepth 1 -delete 2> /dev/null || true
+    fi
+
+    echo "Cleaning system logs older than 2 weeks..."
+    sudo journalctl --vacuum-time=2weeks
+
+    echo "Dropping RAM cache..."
+    sync
+    echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
 
 # Enable AMD GPU overclocking capability. This can then be changed in for example LACT.
 enable-amdgpu-oc:

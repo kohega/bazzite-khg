@@ -1,34 +1,49 @@
 # Bazzite - KHG's ver.
 
-# Purpose
+## Purpose
 
-This repository is my own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/). This project started as a personal image for my HTPC, running the desktop variant because I use [flex-launcher](https://github.com/complexlogic/flex-launcher) as a home launcher.
-Now running on all my PCs except Steam Deck.
+My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/) (`bazzite:stable`). It started as a personal image for my HTPC, running the desktop variant because I use [flex-launcher](https://github.com/complexlogic/flex-launcher) as a home launcher. It now runs on all my PCs except the Steam Deck.
 
-# What's added
+## System changes
 
-## Root folder mountpoints
-- /data
-- /videos
-- /games
-
-## Tools
-- [Screenprofilerswap/Screenprofilerback](https://github.com/kohega/screenprofilerswap)
-- EDID file support up to 4K120 HDR10+/DV for Sunshine dumped from my TV.
+- Mount points `/data`, `/videos` and `/games`
+- Services enabled: Podman socket, Syncthing, ZeroTier, LACT, Samba, TuneD and automatic updates (uupd)
+- Wake-on-LAN on `enp*s0` network interfaces
+- udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
+- Bazzite's default Flatpak install list is removed
+- EDID file for a virtual display for Sunshine, dumped from my TV, up to 4K120 HDR10+/DV:
     - 1280x720@120
     - 1280x800@60/120
     - 1920x1080@60/120/240
     - 1920x1200@60/90/120
     - 2340x1600@60 (iPad 10th)
-    - 2442x1290@120 (iPhone 14 Pro Max - Safe Area)
+    - 2442x1290@120 (iPhone 14 Pro Max, safe area)
     - 2560x1440@120
     - 2560x1600@120
     - 2800x1800@120
     - 3840x2160@120
-  
-## Theme
 
-[Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
+## Scripts
+
+The screen profile scripts need [screenprofiler](https://github.com/kohega/screenprofilerswap) in `~/.local/bin`, and are tailored to my hardware.
+
+| Command | Action |
+|---|---|
+| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution and set the MangoHud FPS limit |
+| `screenprofilertv` | Switch to the TV profile and HDMI audio, then open Steam Big Picture |
+| `screenprofilerback` | Restore the native profile and FPS limit |
+| `gamingctl start\|stop` | Start or stop TV gaming mode |
+| `hdr-on <command>` | Run a command with Proton Wayland and HDR enabled |
+| `boot-windows` | Reboot once into Windows |
+| `pwrate` | Change the PipeWire sample rate |
+| `padctl-update` | Build and install [padctl](https://github.com/BANANASJIM/padctl) for the controller |
+
+## Look and feel
+
+- [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde) (Plasma, Kvantum, window decorations and colors)
+- Kuro OLED look-and-feel
+- KWin scripts and a thermal monitor widget
+- Wallpapers
 
 ## Installed on top of Bazzite
 
@@ -110,7 +125,7 @@ Run them with `ujust <recipe>`.
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
 | `fix-bt` | Restart Bluetooth |
 | `fix-webcam` | Restart the webcam driver |
-| `clean` | Remove unused images, Flatpaks and old deployments |
+| `clean` | Remove unused images, Flatpaks and old deployments, empty `~/.cache`, trim system logs and drop the RAM cache |
 
 ## Samba
 
