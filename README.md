@@ -24,7 +24,7 @@ My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzit
 
 ## Scripts
 
-The screen profile scripts ([screenprofilerswap](https://github.com/kohega/screenprofilerswap)) are tailored to my hardware. The image ships `screenprofilercmd`, a modified version of [screenprofiler](https://github.com/Kakiharu/screenprofiler) (GPL-3.0); profiles are stored in `~/.local/programs/screenprofiler`.
+The screen profile scripts in [`system_files/usr/bin`](system_files/usr/bin) are tailored to my hardware. The image ships `screenprofilercmd`, a modified version of [screenprofiler](https://github.com/Kakiharu/screenprofiler) (GPL-3.0); profiles are stored in `~/.local/programs/screenprofiler`.
 
 | Command | Action |
 |---|---|
@@ -114,7 +114,7 @@ Run them with `ujust <recipe>`.
 | `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command |
 | `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
-| `clean` | Remove unused images, Flatpaks and old deployments, empty `~/.cache`, trim system logs and drop the RAM cache |
+| `clean` | Remove unused container images and Flatpaks, clear rpm-ostree temporary files and cached metadata, empty `~/.cache`, trim system logs and drop the RAM cache |
 
 ## Samba
 
