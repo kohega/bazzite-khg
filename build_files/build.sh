@@ -22,7 +22,7 @@ log() {
 
 log "Starting building"
 ### Create root directory for hdd mount points 
-mkdir /data /videos /games
+mkdir /data /videos /games /freebox
 
 log "Remove /opt directory"
 rm /opt
