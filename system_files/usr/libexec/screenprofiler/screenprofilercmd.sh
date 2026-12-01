@@ -28,7 +28,7 @@ case "$1" in
         ;;
 
     load)
-        "$script_dir/load_profile.sh" "$2"
+        "$script_dir/load_profile.sh" "$2" || exit 1
         echo "$2" > "$state_file"
         ;;
 

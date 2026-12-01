@@ -1,9 +1,6 @@
 ---
 name: Build Bazzite-khg
 on:
-  pull_request:
-    branches:
-      - main
   schedule:
     - cron: '0 10 * * 0'  # 10:00 UTC every Sunday
   push:
@@ -45,7 +42,7 @@ jobs:
   build_push:
     name: Build and push image
     needs: check_base
-    # Le cron ne construit que si la base a changé ; push, PR et lancement manuel construisent toujours
+    # Le cron ne construit que si la base a changé ; push et lancement manuel construisent toujours
     if: github.event_name != 'schedule' || needs.check_base.outputs.changed == 'true'
     runs-on: ubuntu-26.04
 

@@ -110,7 +110,10 @@ done < <(jq -c '.outputs[]' <<< "$profile")
 ############## Apply display config #########
 
 if ((${#cmd[@]})); then
-    kscreen-doctor "${cmd[@]}" >/dev/null 2>&1
+    if ! kscreen-doctor "${cmd[@]}" >/dev/null 2>&1; then
+        echo "Failed to apply the display configuration" >&2
+        exit 1
+    fi
 fi
 
 [[ -n "$primary_output" ]] &&

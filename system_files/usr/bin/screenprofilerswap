@@ -6,6 +6,7 @@
 
 SUNSHINE_LOG="$HOME/.config/sunshine/sunshine.log"
 SCREENPROFILERCMD="/usr/bin/screenprofilercmd"
+source /usr/libexec/screenprofiler/mangohud.sh
 
 # ============================================================
 # Résolution
@@ -27,24 +28,28 @@ fi
 echo "Dernière résolution associée à 'mode --' : $resolution"
 
 # ============================================================
-# MangoHud - FPS limit
-# ============================================================
-
-if [[ "$resolution" == "1920x1200" || "$resolution" == "1280x800" ]]; then
-    sed -i 's/^fps_limit=.*/fps_limit=90,0/' "$HOME/.config/MangoHud/MangoHud.conf"
-    echo "MangoHud : fps_limit=90,0"
-else
-    sed -i 's/^fps_limit=.*/fps_limit=120,0/' "$HOME/.config/MangoHud/MangoHud.conf"
-    echo "MangoHud : fps_limit=120,0"
-fi
-
-# ============================================================
 # Charger le profil
 # ============================================================
 
 echo
 echo "Chargement du profil : $resolution"
 
-"$SCREENPROFILERCMD" load "$resolution"
+if ! "$SCREENPROFILERCMD" load "$resolution"; then
+    echo "Impossible de charger le profil $resolution." >&2
+    exit 1
+fi
 
-exit $?
+# ============================================================
+# MangoHud - FPS limit
+# ============================================================
+
+if [[ "$resolution" == "1920x1200" || "$resolution" == "1280x800" ]]; then
+    fps_limit=90,0
+else
+    fps_limit=120,0
+fi
+
+# Un échec ici ne doit pas empêcher le stream Sunshine de démarrer
+set_fps_limit "$fps_limit" || echo "WARNING: limite FPS non modifiée" >&2
+
+exit 0

@@ -1,7 +1,8 @@
 #!/bin/bash
 set -u
 
-export XDG_RUNTIME_DIR="/run/user/1000"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+# Toujours la session locale, même avec la redirection X11 de SSH
 export WAYLAND_DISPLAY="wayland-0"
 export DISPLAY=":0"
 
