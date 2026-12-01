@@ -51,10 +51,20 @@ Usage : dofus-manager [options]
   --keep-main on|off  son gardé sur le main + le dernier secondaire joué (off par défaut)
   --uninstall         désinstalle et remet zaap-start.sh d'origine
   -h, --help          affiche cette aide
+
+Commandes transmises à « dofus » (une fois installé) : config, fps, audio, profile, reload
+  ex. dofus-manager config edit
 EOF
 }
 
 need_arg() { [ "$2" -ge 2 ] || die "valeur manquante après $1"; }
+
+# Commandes du quotidien : transmises au programme installé
+case "${1:-}" in
+    config|fps|audio|profile|reload)
+        [ -f "$BIN" ] || die "pas encore installé : lance d'abord « dofus-manager »"
+        exec /usr/bin/python3 "$BIN" "$@" ;;
+esac
 
 while [ $# -gt 0 ]; do
     case "$1" in
