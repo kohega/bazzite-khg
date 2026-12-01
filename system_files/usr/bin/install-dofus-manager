@@ -1,0 +1,1154 @@
+#!/bin/bash
+# install-dofus-manager - Dofus Manager pour Bazzite / KDE Plasma (Wayland)
+#   FPS par fenêtre (MangoHud), son sur la fenêtre active (PipeWire),
+#   icônes de classe des comptes secondaires.
+# Tout s'installe dans le dossier utilisateur : rien n'est modifié dans le système.
+#
+#   install-dofus-manager                          installe ou met à jour
+#   install-dofus-manager --icons ~/mes-icones     copie aussi les icônes <ACCOUNT_ID>.png
+#   install-dofus-manager --fps high               limites FPS sur ce PC (off par défaut)
+#   install-dofus-manager --audio duck:20          comptes en arrière-plan à 20 % au lieu de coupés
+#   install-dofus-manager --uninstall              désinstalle
+set -u
+
+MAIN_ID="122152715"
+ZAAP=""
+ICONS_SRC=""
+PRESET=""
+AUDIO=""
+KEEP_MAIN=""
+ACTION="install"
+
+BIN="$HOME/.local/bin/dofus-manager.py"
+CLI="$HOME/.local/bin/dofus"
+UNIT_DIR="$HOME/.config/systemd/user"
+UNIT="$UNIT_DIR/dofus-manager.service"
+KWIN_DIR="$HOME/.local/share/kwin/scripts/DofusManager"
+ICON_DIR="$HOME/.local/share/dofus-icons"
+CONF_DIR="$HOME/.config/dofus-manager"
+APP_DIR="$HOME/.local/share/applications"
+BACKUP_SUFFIX=".bak-installer"
+
+if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
+else B=""; G=""; Y=""; R=""; C=""; N=""; fi
+say()   { printf '%s\n' "$*"; }
+title() { printf '\n%s%s== %s ==%s\n' "$B" "$C" "$*" "$N"; }
+ok()    { printf '  %s✔%s %s\n' "$G" "$N" "$*"; }
+warn()  { printf '  %s⚠%s %s\n' "$Y" "$N" "$*"; }
+die()   { printf '%s%sERREUR :%s %s\n' "$B" "$R" "$N" "$*" >&2; exit 1; }
+
+usage() {
+    cat << 'EOF'
+Usage : install-dofus-manager [options]
+  --zaap CHEMIN       chemin de zaap-start.sh (sinon recherche automatique)
+  --main-id ID        ACCOUNT_ID du compte principal (défaut : 122152715)
+  --icons DOSSIER     copie les icônes <ACCOUNT_ID>.png de ce dossier
+  --fps NOM           limites FPS de ce PC : off ou default (aucune limite), standard (60/30) ou high (120/60)
+  --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (ex. duck:20)
+  --keep-main on|off  son gardé sur le main + le dernier secondaire joué (off par défaut)
+  --uninstall         désinstalle et remet zaap-start.sh d'origine
+  -h, --help          affiche cette aide
+EOF
+}
+
+need_arg() { [ "$2" -ge 2 ] || die "valeur manquante après $1"; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --zaap)       need_arg "$1" $#; ZAAP="$2"; shift 2 ;;
+        --main-id)    need_arg "$1" $#; MAIN_ID="$2"; shift 2 ;;
+        --icons)      need_arg "$1" $#; ICONS_SRC="$2"; shift 2 ;;
+        --fps)        need_arg "$1" $#; PRESET="$2"; shift 2 ;;
+        --audio)      need_arg "$1" $#; AUDIO="$2"; shift 2 ;;
+        --keep-main)  need_arg "$1" $#; KEEP_MAIN="$2"; shift 2 ;;
+        --uninstall)  ACTION="uninstall"; shift ;;
+        -h|--help)    usage; exit 0 ;;
+        *)            usage; die "option inconnue : $1" ;;
+    esac
+done
+
+[ "$(id -u)" -ne 0 ] || die "ne pas lancer avec sudo : tout s'installe dans ton dossier utilisateur"
+case "$MAIN_ID" in ''|*[!0-9]*) die "--main-id doit être un nombre (ACCOUNT_ID)" ;; esac
+case "$PRESET" in default) PRESET="off" ;; esac
+case "$PRESET" in ''|off|standard|high) ;; *) die "--fps : off (ou default), standard ou high" ;; esac
+case "$AUDIO" in
+    ''|mute|duck) ;;
+    duck:[0-9]|duck:[0-9][0-9]|duck:100) ;;
+    *) die "--audio : mute, duck ou duck:VOLUME (0 à 100)" ;;
+esac
+case "$KEEP_MAIN" in ''|on|off) ;; *) die "--keep-main : on ou off" ;; esac
+
+# ------------------------------------------------------------------ outils
+
+find_zaap() {
+    if [ -n "$ZAAP" ]; then
+        [ -f "$ZAAP" ] || die "zaap-start.sh introuvable : $ZAAP"
+        return 0
+    fi
+    local found=()
+    mapfile -t found < <(find "$HOME/.config" "$HOME/.local/share" "$HOME/.var/app" \
+        -name zaap-start.sh 2>/dev/null)
+    case ${#found[@]} in
+        0) die "zaap-start.sh introuvable : lance un compte une fois depuis Zaap, ou indique --zaap CHEMIN" ;;
+        1) ZAAP="${found[0]}" ;;
+        *) printf '  %s\n' "${found[@]}"
+           die "plusieurs zaap-start.sh trouvés : choisis avec --zaap CHEMIN" ;;
+    esac
+}
+
+kwin_reload() {
+    busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 \
+        || warn "Rechargement de KWin impossible : déconnecte-toi puis reconnecte-toi"
+}
+
+unmute_dofus() {
+    command -v pactl >/dev/null || return 0
+    pactl --format=json list sink-inputs 2>/dev/null | python3 -c '
+import json, os, subprocess, sys
+try:
+    items = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for it in items:
+    pid = it.get("properties", {}).get("application.process.id", "")
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv0 = f.read().split(b"\0")[0].decode(errors="ignore")
+    except OSError:
+        continue
+    if argv0.endswith("Dofus.x64"):
+        subprocess.run(["pactl", "set-sink-input-volume", str(it["index"]), "100%"], check=False)
+        if it.get("mute"):
+            subprocess.run(["pactl", "set-sink-input-mute", str(it["index"]), "0"], check=False)
+' || true
+}
+
+check_deps() {
+    title "VÉRIFICATION DES DÉPENDANCES"
+    command -v python3 >/dev/null || die "python3 introuvable"
+    python3 -c "import gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio" 2>/dev/null \
+        || die "module Python gi (Gio) introuvable"
+    local c
+    for c in systemctl busctl kwriteconfig6; do
+        command -v "$c" >/dev/null || die "$c introuvable"
+    done
+    ok "python3, gi, systemctl, busctl, kwriteconfig6"
+    if command -v pactl >/dev/null; then ok "pactl : gestion du son active"
+    else warn "Pactl absent : la gestion du son sera inactive"; fi
+    if [ -x /usr/bin/mangohud ]; then ok "MangoHud : limites FPS actives"
+    else warn "MangoHud absent : pas de limite FPS, le jeu se lance sans"; fi
+    if python3 -c "import PIL, Xlib" 2>/dev/null; then ok "PIL et Xlib : icônes de classe actives"
+    else warn "PIL ou Xlib absent : pas d'icônes de classe"; fi
+}
+
+# ----------------------------------------------------------- le programme
+
+write_program() {
+    mkdir -p "$(dirname "$BIN")"
+    cat > "$BIN" << 'PYEOF'
+#!/usr/bin/python3
+"""Dofus Manager : FPS (MangoHud), son (PipeWire), icônes de classe.
+
+  dofus fps off|standard|high|status      limites FPS de ce PC (off par défaut)
+  dofus audio mute|duck [VOLUME]|status   comptes en arrière-plan : coupés, ou volume réduit
+  dofus audio main on|off|status          son gardé sur le main + le dernier secondaire joué
+  dofus profile on|off|status             addon : limites selon le profil d'alimentation
+  dofus help                              cette aide
+
+Usage interne : dofus daemon (le service), dofus icon <ACCOUNT_ID> (zaap-start.sh)
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+MAIN_ID = "@@MAIN_ID@@"
+
+# --- FPS (MangoHud) : limites par profil d'alimentation ; 0 = illimité ---
+LIMITS = {
+    "performance": {"main": 0, "secondary": 60, "background": 30},
+    "balanced": {"main": 0, "secondary": 60, "background": 30},
+    "power-saver": {"main": 60, "secondary": 60, "background": 30},
+}
+# Préréglages par PC (sous-commande "fps"), même structure que LIMITS.
+# "off" est le défaut : aucune limite tant que l'utilisateur n'en choisit pas une (opt-in).
+NO_LIMIT = {"main": 0, "secondary": 0, "background": 0}
+PRESETS = {
+    "off": {"performance": NO_LIMIT, "balanced": NO_LIMIT, "power-saver": NO_LIMIT},
+    "standard": LIMITS,
+    "high": {
+        "performance": {"main": 0, "secondary": 120, "background": 60},
+        "balanced": {"main": 0, "secondary": 120, "background": 60},
+        "power-saver": {"main": 60, "secondary": 60, "background": 30},
+    },
+}
+DEFAULT_PROFILE = "balanced"
+CONF_DIR = os.path.expanduser("~/.config/dofus-manager")
+PROFILE_FLAG = os.path.join(CONF_DIR, "power-profile.enabled")
+PRESET_FILE = os.path.join(CONF_DIR, "fps-preset")
+
+# --- Audio (PipeWire) ---
+KEEP_LAST_DOFUS = True       # le dernier compte Dofus garde le son si le focus va ailleurs
+MUTE_DELAY_MS = 500          # délai avant de couper un compte qui perd le focus
+AUDIO_FILE = os.path.join(os.path.expanduser("~/.config/dofus-manager"), "audio")
+KEEP_MAIN_FLAG = os.path.join(os.path.expanduser("~/.config/dofus-manager"), "audio-keep-main")
+DUCK_DEFAULT = 20            # volume (%) des comptes en arrière-plan en mode "duck"
+
+# --- Daemon ---
+IDLE_STOP = 60               # s sans instance Dofus avant l'arrêt
+SAFETY_TICK = 60             # s entre deux vérifications de sécurité
+DEBOUNCE_MS = 100
+VERBOSE = False              # True : journalise aussi chaque changement de fenêtre active
+
+# --- Icônes ---
+ACCOUNTS = {                 # libellés facultatifs (sinon l'ID sert de nom)
+    "122152715": "Uchiumi (Feca, main)",
+    "38232369": "Sotoumi (Pandawa)",
+    "35421818": "Migiumi (Eniripsa)",
+    "140950357": "Hidariumi (Steamer)",
+    "128154982": "Higashiumi (Zobal)",
+    "152948564": "Nekoyumi (Ecaflip)",
+}
+ICON_DIR = os.path.expanduser("~/.local/share/dofus-icons")
+APP_DIR = os.path.expanduser("~/.local/share/applications")
+SYS_ICON_DIR = "/usr/share/pixmaps"      # icônes et lanceurs fournis par l'image
+SYS_APP_DIR = "/usr/share/applications"
+ICON_LOG = os.path.expanduser("~/.cache/dofus-icons.log")
+ICON_WAIT_WINDOW = 180       # s max pour voir apparaître la fenêtre
+ICON_SETTLE = 5              # s après l'apparition (règles KWin)
+ICON_WATCH_AFTER = 30        # s de surveillance après la première pose
+
+BUS_NAME = "org.kohega.DofusManager"
+OBJ_PATH = "/org/kohega/DofusManager"
+XML = """<node><interface name="org.kohega.DofusManager">
+<method name="SetActive"><arg type="i" name="pid" direction="in"/></method>
+<method name="Reload"/>
+</interface></node>"""
+
+state = {"active": 0, "last": 0, "last_sec": 0, "profile": DEFAULT_PROFILE, "preset": None}
+profile_sub = {"conn": None, "ids": []}
+last_seen = {"t": time.monotonic()}
+pending = {"id": 0, "dirty": False}
+mute_timer = {"id": 0}
+ducked = set()               # flux dont le daemon a baissé le volume
+audio_key = {"v": None}      # dernière situation son appliquée (cible, mode, comptes)
+warned = set()
+
+
+def warn_once(msg):
+    if msg not in warned:
+        warned.add(msg)
+        print(msg, flush=True)
+
+
+# ---------------------------------------------------------------- daemon
+
+def scan():
+    """{pid: (account_id, conf_path ou None)} pour chaque Dofus.x64."""
+    found = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/cmdline", "rb") as f:
+                argv0 = f.read().split(b"\0")[0].decode(errors="ignore")
+            if not argv0.endswith("Dofus.x64"):
+                continue
+            with open(f"/proc/{d}/environ", "rb") as f:
+                env = dict(
+                    e.split("=", 1)
+                    for e in f.read().decode(errors="ignore").split("\0")
+                    if "=" in e
+                )
+            found[int(d)] = (env.get("ACCOUNT_ID"), env.get("MANGOHUD_CONFIGFILE"))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def set_limit(conf, limit):
+    try:
+        with open(conf) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = ["no_display", "control=dofus-%p"]
+    if f"fps_limit={limit}" in lines:
+        return
+    out, done = [], False
+    for ln in lines:
+        if ln.startswith("fps_limit="):
+            out.append(f"fps_limit={limit}")
+            done = True
+        else:
+            out.append(ln)
+    if not done:
+        out.append(f"fps_limit={limit}")
+    # écriture en place (même fichier) : MangoHud recharge le fichier tout seul
+    with open(conf, "w") as f:
+        f.write("\n".join(out) + "\n")
+    print(f"Limite FPS : {conf} -> fps_limit={limit}", flush=True)
+
+
+def current_limits():
+    table = PRESETS.get(state["preset"], PRESETS["off"])
+    return table.get(state["profile"], table[DEFAULT_PROFILE])
+
+
+def apply_fps(found):
+    lim = current_limits()
+    # le compte qui a le focus est traité en premier
+    for pid, (acc, conf) in sorted(found.items(), key=lambda kv: kv[0] != state["active"]):
+        if not acc or not conf:
+            continue  # instance lancée sans MangoHud
+        active = pid == state["active"]
+        if acc == MAIN_ID:
+            limit = lim["main"] if active else lim["background"]
+        else:
+            limit = lim["secondary"] if active else lim["background"]
+        try:
+            set_limit(conf, limit)
+        except OSError as e:
+            print(f"Erreur sur {conf} : {e}", flush=True)
+
+
+def list_streams():
+    try:
+        r = subprocess.run(["pactl", "--format=json", "list", "sink-inputs"],
+                           capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        warn_once(f"Lecture des flux audio impossible : {e}")
+        return []
+
+
+def read_audio():
+    """("mute", None) par défaut, ou ("duck", volume en %)."""
+    try:
+        with open(AUDIO_FILE) as f:
+            parts = f.read().split()
+    except OSError:
+        parts = []
+    if parts[:1] == ["duck"]:
+        try:
+            pct = int(parts[1]) if len(parts) > 1 else DUCK_DEFAULT
+        except ValueError:
+            pct = DUCK_DEFAULT
+        return "duck", max(0, min(100, pct))
+    return "mute", None
+
+
+def stream_volume(it):
+    try:
+        ch = next(iter(it.get("volume", {}).values()))
+        return int(str(ch.get("value_percent", "")).strip().rstrip("%"))
+    except (StopIteration, ValueError, AttributeError):
+        return None
+
+
+def apply_audio(pids, defer_mutes, force=True, found=None):
+    if not pids:
+        return
+    found = found or {}
+    if state["active"] in pids:
+        state["last"] = state["active"]
+        target = state["active"]
+    elif KEEP_LAST_DOFUS and state["last"] in pids:
+        target = state["last"]
+    else:
+        target = 0
+    targets = {target} if target else set()
+    # option "main + secondaire" : le main et le dernier secondaire joué gardent le son
+    if os.path.exists(KEEP_MAIN_FLAG):
+        mains = {p for p, (acc, _) in found.items() if acc == MAIN_ID}
+        if target and target not in mains:
+            state["last_sec"] = target
+        targets |= mains
+        if state["last_sec"] in pids:
+            targets.add(state["last_sec"])
+    mode, duck = read_audio()
+    # changement de focus sans effet sur le son : pas d'appel à pactl
+    key = (frozenset(targets), mode, duck, frozenset(pids))
+    if not force and key == audio_key["v"]:
+        return
+    audio_key["v"] = key
+    todo = []  # (réduction ?, index du flux, pid, "volume" ou "mute", valeur)
+    for it in list_streams():
+        try:
+            pid = int(it.get("properties", {}).get("application.process.id", ""))
+        except ValueError:
+            continue
+        if pid not in pids:
+            continue
+        idx = it["index"]
+        muted = bool(it.get("mute"))
+        vol = stream_volume(it)
+        if pid in targets:
+            # le compte actif est toujours remis à 100 % : WirePlumber réapplique aux nouveaux
+            # flux Dofus (même nom d'application) le dernier volume mémorisé, parfois le volume réduit
+            if vol is not None and vol != 100:
+                todo.append((False, idx, pid, "volume", 100))
+            else:
+                ducked.discard(idx)
+            if muted:
+                todo.append((False, idx, pid, "mute", 0))
+        elif mode == "duck":
+            # volume baissé d'abord, puis son rétabli : pas de pic sonore
+            if vol is not None and vol != duck:
+                todo.append((True, idx, pid, "volume", duck))
+            if muted:
+                todo.append((True, idx, pid, "mute", 0))
+        elif not muted:
+            todo.append((True, idx, pid, "mute", 1))
+    deferred = False
+    # le compte actif d'abord, les réductions ensuite (après MUTE_DELAY_MS sur un changement de focus)
+    for reduce, idx, pid, action, value in sorted(todo, key=lambda t: t[0]):
+        if reduce and defer_mutes:
+            deferred = True
+            continue
+        if action == "volume":
+            subprocess.run(["pactl", "set-sink-input-volume", str(idx), f"{value}%"], check=False)
+            if value == 100:
+                ducked.discard(idx)
+            else:
+                ducked.add(idx)
+            print(f"Flux {idx} (pid {pid}) volume {value} %", flush=True)
+        else:
+            subprocess.run(["pactl", "set-sink-input-mute", str(idx), str(value)], check=False)
+            print(f"Flux {idx} (pid {pid}) {'coupé' if value else 'rétabli'}", flush=True)
+    if deferred and not mute_timer["id"]:
+        mute_timer["id"] = GLib.timeout_add(MUTE_DELAY_MS, mute_pass)
+
+
+def apply(defer_mutes=False, force_audio=True):
+    found = scan()
+    apply_fps(found)
+    apply_audio(set(found), defer_mutes, force_audio, found)
+    return len(found)
+
+
+def mute_pass():
+    mute_timer["id"] = 0
+    apply()
+    return False
+
+
+def run_now():
+    if apply(defer_mutes=True, force_audio=False) > 0:
+        last_seen["t"] = time.monotonic()
+
+
+def release():
+    pending["id"] = 0
+    if pending.get("dirty"):
+        pending["dirty"] = False
+        schedule()
+    return False
+
+
+def schedule():
+    # 1er événement : application immédiate ; les suivants : un seul passage 100 ms plus tard
+    if pending["id"]:
+        pending["dirty"] = True
+        return
+    run_now()
+    pending["id"] = GLib.timeout_add(DEBOUNCE_MS, release)
+
+
+def later():
+    if apply() > 0:
+        last_seen["t"] = time.monotonic()
+    return False
+
+
+# ------------------------------------------------------- préréglage FPS du PC
+
+def read_preset():
+    try:
+        with open(PRESET_FILE) as f:
+            name = f.read().strip()
+    except OSError:
+        name = ""
+    if name == "default":  # alias de "off" (le défaut)
+        name = "off"
+    return name if name in PRESETS else "off"
+
+
+def preset_load():
+    name = read_preset()
+    if name != state["preset"]:
+        state["preset"] = name
+        print(f"Préréglage FPS : {name}", flush=True)
+        return True
+    return False
+
+
+# ------------------------------------------------- addon : profil d'alimentation
+
+def profile_start():
+    if profile_sub["ids"]:
+        return
+    try:
+        sysbus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error as e:
+        print(f"Bus système indisponible : {e.message}", flush=True)
+        return
+    names = [
+        ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+        ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+    ]
+
+    def on_props(conn, sender, path, iface, signal, params, user):
+        prof = params.unpack()[1].get("ActiveProfile")
+        if prof and prof != state["profile"]:
+            state["profile"] = prof
+            print(f"Profil d'alimentation : {prof}", flush=True)
+            schedule()
+
+    got = False
+    ids = []
+    for name, path in names:
+        ids.append(sysbus.signal_subscribe(
+            name, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+            path, None, Gio.DBusSignalFlags.NONE, on_props, None))
+        if got:
+            continue
+        try:
+            r = sysbus.call_sync(name, path, "org.freedesktop.DBus.Properties", "Get",
+                                 GLib.Variant("(ss)", (name, "ActiveProfile")),
+                                 GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 2000, None)
+            state["profile"] = r.unpack()[0]
+            print(f"Profil d'alimentation : {state['profile']}", flush=True)
+            got = True
+        except GLib.Error:
+            continue
+    profile_sub["conn"] = sysbus
+    profile_sub["ids"] = ids
+
+
+def profile_stop():
+    conn = profile_sub["conn"]
+    for i in profile_sub["ids"]:
+        conn.signal_unsubscribe(i)
+    profile_sub["ids"] = []
+    state["profile"] = DEFAULT_PROFILE
+    print("Addon profil d'alimentation désactivé", flush=True)
+
+
+def profile_sync():
+    enabled = os.path.exists(PROFILE_FLAG)
+    if enabled and not profile_sub["ids"]:
+        profile_start()
+        schedule()
+    elif not enabled and profile_sub["ids"]:
+        profile_stop()
+        schedule()
+
+
+def run_daemon():
+    def on_call(conn, sender, path, iface, method, params, invocation):
+        if method == "SetActive":
+            state["active"] = params.unpack()[0]
+            if VERBOSE:
+                print(f"Fenêtre active : pid {state['active']}", flush=True)
+            schedule()
+        elif method == "Reload":
+            preset_load()
+            profile_sync()
+            schedule()
+        invocation.return_value(None)
+
+    def on_bus(conn, name):
+        node = Gio.DBusNodeInfo.new_for_xml(XML)
+        conn.register_object(OBJ_PATH, node.interfaces[0], on_call, None, None)
+
+    def on_pactl(fd, cond):
+        if cond & GLib.IO_IN:
+            data = os.read(fd, 4096).decode(errors="ignore")
+            if "'new' on sink-input" in data:
+                GLib.timeout_add(300, later)  # laisse les propriétés du flux se remplir
+        if cond & (GLib.IO_HUP | GLib.IO_ERR):
+            print("pactl subscribe arrêté, seul le passage de sécurité reste actif", flush=True)
+            return False
+        return True
+
+    def tick():
+        # filet de sécurité + arrêt automatique
+        if apply() > 0:
+            last_seen["t"] = time.monotonic()
+        elif time.monotonic() - last_seen["t"] >= IDLE_STOP:
+            print("Aucune instance Dofus, arrêt du daemon", flush=True)
+            loop.quit()
+            return False
+        return True
+
+    Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                     on_bus, None, None)
+    sub = None
+    try:
+        sub = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE)
+        GLib.io_add_watch(sub.stdout.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_pactl)
+    except OSError as e:
+        print(f"pactl subscribe impossible : {e}", flush=True)
+    preset_load()
+    profile_sync()
+    GLib.timeout_add_seconds(SAFETY_TICK, tick)
+    loop = GLib.MainLoop()
+    try:
+        loop.run()
+    finally:
+        if sub:
+            sub.terminate()
+
+
+# ------------------------------------------------------------------ icônes
+
+def icon_log(acc, msg):
+    try:
+        os.makedirs(os.path.dirname(ICON_LOG), exist_ok=True)
+        with open(ICON_LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + f"[{acc}] " + msg + "\n")
+    except OSError:
+        pass
+
+
+def find_icon(acc):
+    """Ton icône d'abord, sinon celle de l'image ; None si aucune."""
+    for png in (os.path.join(ICON_DIR, f"{acc}.png"),
+                os.path.join(SYS_ICON_DIR, f"dofus-{acc}.png")):
+        if os.path.exists(png):
+            return png
+    return None
+
+
+def run_icon(acc):
+    if not acc:
+        return  # un compte sans icône (<ACCOUNT_ID>.png) garde la sienne : test juste dessous
+    png = find_icon(acc)
+    if not png:
+        return
+    try:
+        from PIL import Image
+        from Xlib import Xatom, display, error
+    except ImportError as e:
+        icon_log(acc, f"Module manquant : {e}")
+        return
+
+    def log(msg):
+        icon_log(acc, msg)
+
+    def ensure_desktop_file():
+        path = os.path.join(APP_DIR, f"dofus-{acc}.desktop")
+        if (os.path.dirname(png) == SYS_ICON_DIR
+                and os.path.exists(os.path.join(SYS_APP_DIR, f"dofus-{acc}.desktop"))):
+            # le lanceur de l'image suffit : une ancienne copie locale le masquerait
+            if os.path.exists(path):
+                os.remove(path)
+                subprocess.run(["kbuildsycoca6"], check=False)
+                log("Ancien fichier .desktop local supprimé")
+            return
+        os.makedirs(APP_DIR, exist_ok=True)
+        content = (
+            "[Desktop Entry]\nType=Application\n"
+            f"Name=Dofus - {ACCOUNTS.get(acc, acc)}\nExec=true\nNoDisplay=true\nIcon={png}\n"
+            f"StartupWMClass=Dofus.x64-{acc}\n"
+        )
+        old = open(path).read() if os.path.exists(path) else None
+        if old != content:
+            with open(path, "w") as f:
+                f.write(content)
+            subprocess.run(["kbuildsycoca6"], check=False)
+            log("Fichier .desktop créé ou mis à jour")
+
+    def load_icon():
+        raw = Image.open(png).convert("RGBA").resize((128, 128)).tobytes()
+        return [128, 128] + [
+            (raw[i + 3] << 24) | (raw[i] << 16) | (raw[i + 1] << 8) | raw[i + 2]
+            for i in range(0, len(raw), 4)
+        ]
+
+    def env_account(pid):
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                for e in f.read().split(b"\0"):
+                    if e.startswith(b"ACCOUNT_ID="):
+                        return e[11:].decode(errors="ignore")
+        except OSError:
+            pass
+        return None
+
+    def find_windows(d, root, A):
+        out = []
+        prop = root.get_full_property(A["list"], Xatom.WINDOW)
+        for wid in (list(prop.value) if prop else []):
+            try:
+                win = d.create_resource_object("window", wid)
+                cls = win.get_wm_class()
+                if not cls or not cls[1].startswith("Dofus.x64"):
+                    continue
+                p = win.get_full_property(A["pid"], Xatom.CARDINAL)
+                if p and env_account(int(p.value[0])) == acc:
+                    out.append((wid, win, cls))
+            except error.XError:
+                continue
+        return out
+
+    ensure_desktop_file()
+    data = load_icon()
+    d = display.Display()
+    root = d.screen().root
+    A = {
+        "list": d.intern_atom("_NET_CLIENT_LIST"),
+        "pid": d.intern_atom("_NET_WM_PID"),
+        "icon": d.intern_atom("_NET_WM_ICON"),
+    }
+    target = f"Dofus.x64-{acc}"
+    log("Attente de la fenêtre")
+    seen = {}
+    start = time.monotonic()
+    applied_at = None
+    while True:
+        now = time.monotonic()
+        for wid, win, cls in find_windows(d, root, A):
+            first = seen.setdefault(wid, now)
+            if now - first < ICON_SETTLE:
+                continue
+            try:
+                if cls[1] != target:
+                    win.set_wm_class(target, target)
+                    log(f"Classe {target} posée sur {hex(wid)}")
+                cur = win.get_full_property(A["icon"], Xatom.CARDINAL)
+                if cur is None or list(cur.value) != data:
+                    win.change_property(A["icon"], Xatom.CARDINAL, 32, data)
+                    log(f"Icône posée sur {hex(wid)}")
+                d.sync()
+                if applied_at is None:
+                    applied_at = now
+            except error.XError:
+                continue
+        if applied_at is not None and now - applied_at >= ICON_WATCH_AFTER:
+            break
+        if applied_at is None and now - start >= ICON_WAIT_WINDOW:
+            log("Fenêtre introuvable, abandon")
+            break
+        time.sleep(1 if applied_at is None else 2)
+    log("Terminé")
+
+
+# ------------------------------------------------------------ sous-commandes
+
+def notify_daemon():
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, BUS_NAME, "Reload", None, None,
+                      Gio.DBusCallFlags.NONE, 2000, None)
+        print("Daemon prévenu")
+    except GLib.Error:
+        print("Daemon arrêté : pris en compte à son prochain démarrage")
+
+
+def run_fps(arg):
+    if arg == "default":  # alias de "off" (le défaut)
+        arg = "off"
+    if arg in PRESETS:
+        os.makedirs(CONF_DIR, exist_ok=True)
+        with open(PRESET_FILE, "w") as f:
+            f.write(arg + "\n")
+    elif arg != "status":
+        print("Usage : dofus fps " + "|".join(PRESETS) + "|status")
+        sys.exit(2)
+    print("Préréglage FPS :", read_preset())
+    if arg in PRESETS:
+        notify_daemon()
+
+
+def run_profile(arg):
+    if arg == "on":
+        os.makedirs(CONF_DIR, exist_ok=True)
+        open(PROFILE_FLAG, "w").close()
+    elif arg == "off":
+        try:
+            os.remove(PROFILE_FLAG)
+        except FileNotFoundError:
+            pass
+    elif arg != "status":
+        print("Usage : dofus profile on|off|status")
+        sys.exit(2)
+    print("Addon profil d'alimentation :",
+          "activé" if os.path.exists(PROFILE_FLAG) else "désactivé")
+    if arg in ("on", "off"):
+        notify_daemon()
+
+
+def run_audio(args):
+    arg = args[0] if args else "status"
+    if arg == "main":
+        sub = args[1] if len(args) > 1 else "status"
+        if sub == "on":
+            os.makedirs(CONF_DIR, exist_ok=True)
+            open(KEEP_MAIN_FLAG, "w").close()
+        elif sub == "off":
+            try:
+                os.remove(KEEP_MAIN_FLAG)
+            except FileNotFoundError:
+                pass
+        elif sub != "status":
+            print("Usage : dofus audio main on|off|status")
+            sys.exit(2)
+        print("Son gardé sur le main + le dernier secondaire joué :",
+              "activé" if os.path.exists(KEEP_MAIN_FLAG) else "désactivé")
+        if sub in ("on", "off"):
+            notify_daemon()
+        return
+    if arg in ("mute", "duck"):
+        line = "mute"
+        if arg == "duck":
+            pct = DUCK_DEFAULT
+            if len(args) > 1:
+                try:
+                    pct = int(args[1].rstrip("%"))
+                except ValueError:
+                    pct = -1
+                if not 0 <= pct <= 100:
+                    print("Usage : dofus audio duck [VOLUME]   (VOLUME entre 0 et 100, défaut 20)")
+                    sys.exit(2)
+            line = f"duck {pct}"
+        os.makedirs(CONF_DIR, exist_ok=True)
+        with open(AUDIO_FILE, "w") as f:
+            f.write(line + "\n")
+    elif arg != "status":
+        print("Usage : dofus audio mute|duck [VOLUME]|main on|off|status")
+        sys.exit(2)
+    mode, pct = read_audio()
+    print("Son des comptes en arrière-plan :",
+          "coupé" if mode == "mute" else f"volume réduit à {pct} %")
+    print("Son gardé sur le main + le dernier secondaire joué :",
+          "activé" if os.path.exists(KEEP_MAIN_FLAG) else "désactivé")
+    if arg in ("mute", "duck"):
+        notify_daemon()
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    arg = sys.argv[2] if len(sys.argv) > 2 else None
+    if mode == "daemon":
+        run_daemon()
+    elif mode == "icon":
+        run_icon(arg or os.environ.get("ACCOUNT_ID"))
+    elif mode == "fps":
+        run_fps(arg or "status")
+    elif mode == "profile":
+        run_profile(arg or "status")
+    elif mode == "audio":
+        run_audio(sys.argv[2:])
+    elif mode in ("help", "-h", "--help"):
+        print(__doc__)
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+main()
+PYEOF
+    sed -i "s/@@MAIN_ID@@/$MAIN_ID/" "$BIN"
+    chmod +x "$BIN"
+    python3 -m py_compile "$BIN" || die "le programme installé ne compile pas"
+    rm -f "$(dirname "$BIN")/__pycache__/dofus-manager"*
+    rmdir "$(dirname "$BIN")/__pycache__" 2>/dev/null || true
+    ok "Programme : $BIN"
+}
+
+write_unit() {
+    mkdir -p "$UNIT_DIR"
+    cat > "$UNIT" << 'EOF'
+[Unit]
+Description=Dofus manager (FPS, audio)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/dofus-manager.py daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+EOF
+    systemctl --user daemon-reload
+    ok "Service : $UNIT (démarré par zaap-start.sh, arrêt seul sans instance Dofus)"
+}
+
+write_kwin() {
+    mkdir -p "$KWIN_DIR/contents/code"
+    cat > "$KWIN_DIR/metadata.json" << 'EOF'
+{
+    "KPlugin": {
+        "Id": "DofusManager",
+        "Name": "Dofus Manager",
+        "Description": "Signale la fenetre active au daemon dofus-manager",
+        "Version": "1.0",
+        "Authors": [{ "Name": "kohega" }],
+        "License": "MIT"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
+EOF
+    cat > "$KWIN_DIR/contents/code/main.js" << 'EOF'
+// Applications dont le focus est ignoré : un clic dedans ne change ni les FPS ni le son
+const IGNORE_CLASSES = ["ganymede"];
+
+function cls(w) {
+    return w ? String(w.resourceClass).toLowerCase() : "";
+}
+function isDofus(w) {
+    return cls(w).startsWith("dofus.x64");
+}
+function ignored(w) {
+    return w !== null && w !== undefined && IGNORE_CLASSES.includes(cls(w));
+}
+
+let lastWasDofus = true;  // force le premier envoi
+
+function send(w) {
+    callDBus("org.kohega.DofusManager", "/org/kohega/DofusManager",
+             "org.kohega.DofusManager", "SetActive", w ? w.pid : 0);
+}
+function onActivated(w) {
+    if (ignored(w)) return;               // Ganymède & co : le compte Dofus reste actif
+    const dofus = isDofus(w);
+    if (dofus || lastWasDofus) send(w);   // navigateur -> Discord : rien ne change, pas de réveil
+    lastWasDofus = dofus;
+}
+function onChange(w) {
+    // seule l'ouverture/fermeture d'une fenêtre Dofus intéresse le daemon
+    if (!isDofus(w)) return;
+    const a = workspace.activeWindow;
+    if (ignored(a)) return;
+    send(a);
+    lastWasDofus = isDofus(a);
+}
+workspace.windowActivated.connect(onActivated);
+workspace.windowAdded.connect(onChange);
+workspace.windowRemoved.connect(onChange);
+onActivated(workspace.activeWindow);
+EOF
+    # désactiver puis réactiver : KWin relit le script
+    kwriteconfig6 --file kwinrc --group Plugins --key DofusManagerEnabled false
+    kwin_reload
+    sleep 1
+    kwriteconfig6 --file kwinrc --group Plugins --key DofusManagerEnabled true
+    kwin_reload
+    ok "Script KWin : $KWIN_DIR"
+}
+
+write_zaap() {
+    if [ ! -f "$ZAAP$BACKUP_SUFFIX" ]; then
+        cp -p "$ZAAP" "$ZAAP$BACKUP_SUFFIX"
+        ok "Sauvegarde : $ZAAP$BACKUP_SUFFIX"
+    fi
+    cat > "$ZAAP" << 'EOF'
+#!/bin/sh
+# Modifié par install-dofus-manager (Dofus Manager)
+
+MAIN_ID="@@MAIN_ID@@"
+MH_DIR="$HOME/.config/MangoHud/dofus"
+
+LOGFILE="dofus.$ACCOUNT_ID.log"
+
+if [ -d "$ZAAP_LOGS_PATH" ]; then
+    PREVLOGFILE="dofus.prev.$ACCOUNT_ID.log"
+
+    [ -f "$ZAAP_LOGS_PATH/$PREVLOGFILE" ] && rm "$ZAAP_LOGS_PATH/$PREVLOGFILE"
+    [ -f "$ZAAP_LOGS_PATH/$LOGFILE" ] && mv "$ZAAP_LOGS_PATH/$LOGFILE" "$ZAAP_LOGS_PATH/$PREVLOGFILE"
+fi
+
+# Manager (FPS, audio) : démarre s'il ne tourne pas ; icône du compte en arrière-plan
+systemctl --user start dofus-manager.service >/dev/null 2>&1 || true
+if [ -f "$HOME/.local/share/dofus-icons/$ACCOUNT_ID.png" ] || [ -f "/usr/share/pixmaps/dofus-$ACCOUNT_ID.png" ]; then
+    /usr/bin/python3 "$HOME/.local/bin/dofus-manager.py" icon "$ACCOUNT_ID" </dev/null >/dev/null 2>&1 &
+fi
+
+if [ -x /usr/bin/mangohud ]; then
+    # Limite initiale (le manager ajuste ensuite) : aucune si le préréglage est off (défaut)
+    PRESET=$(cat "$HOME/.config/dofus-manager/fps-preset" 2>/dev/null)
+    if [ -z "$PRESET" ] || [ "$PRESET" = "off" ] || [ "$ACCOUNT_ID" = "$MAIN_ID" ]; then
+        START_LIMIT=0
+    elif [ "$PRESET" = "high" ]; then
+        START_LIMIT=60
+    else
+        START_LIMIT=30
+    fi
+    mkdir -p "$MH_DIR"
+    CONF="$MH_DIR/$ACCOUNT_ID.conf"
+    printf 'no_display\nfps_limit=%s\ncontrol=dofus-%%p\n' "$START_LIMIT" > "$CONF"
+    unset MANGOHUD_CONFIG
+    MANGOHUD_CONFIGFILE="$CONF" /usr/bin/mangohud ./Dofus.x64 -logFile "$ZAAP_LOGS_PATH/$LOGFILE" "$@"
+else
+    ./Dofus.x64 -logFile "$ZAAP_LOGS_PATH/$LOGFILE" "$@"
+fi
+exit $?
+EOF
+    sed -i "s/@@MAIN_ID@@/$MAIN_ID/" "$ZAAP"
+    chmod +x "$ZAAP"
+    sh -n "$ZAAP" || die "zaap-start.sh généré invalide (sauvegarde : $ZAAP$BACKUP_SUFFIX)"
+    ok "zaap-start.sh réécrit : $ZAAP"
+}
+
+write_stock_zaap() {
+    cat > "$ZAAP" << 'EOF'
+#!/bin/sh
+
+LOGFILE="dofus.$ACCOUNT_ID.log"
+
+if [ -d "$ZAAP_LOGS_PATH" ]; then
+    PREVLOGFILE="dofus.prev.$ACCOUNT_ID.log"
+
+    [ -f "$ZAAP_LOGS_PATH/$PREVLOGFILE" ] && rm "$ZAAP_LOGS_PATH/$PREVLOGFILE"
+    [ -f "$ZAAP_LOGS_PATH/$LOGFILE" ] && mv "$ZAAP_LOGS_PATH/$LOGFILE" "$ZAAP_LOGS_PATH/$PREVLOGFILE"
+fi
+
+./Dofus.x64 -logFile "$ZAAP_LOGS_PATH/$LOGFILE" "$@"
+exit $?
+EOF
+    chmod +x "$ZAAP"
+    ok "zaap-start.sh remis d'origine : $ZAAP"
+}
+
+install_icons() {
+    mkdir -p "$ICON_DIR"
+    if [ -n "$ICONS_SRC" ]; then
+        [ -d "$ICONS_SRC" ] || die "dossier d'icônes introuvable : $ICONS_SRC"
+        local n=0 f base
+        for f in "$ICONS_SRC"/*.png; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f" .png)
+            case "$base" in ''|*[!0-9]*) continue ;; esac
+            cp "$f" "$ICON_DIR/$base.png"
+            n=$((n + 1))
+        done
+        ok "$n icône(s) copiée(s) dans $ICON_DIR"
+    fi
+    local own system
+    own=$(find "$ICON_DIR" -maxdepth 1 -name '[0-9]*.png' | wc -l)
+    system=$(find /usr/share/pixmaps -maxdepth 1 -name 'dofus-[0-9]*.png' 2>/dev/null | wc -l)
+    if [ $((own + system)) -eq 0 ]; then
+        warn "Aucune icône (<ACCOUNT_ID>.png dans $ICON_DIR) : les comptes gardent l'icône générique"
+    else
+        ok "Icônes de compte : $system dans l'image, $own dans $ICON_DIR (prioritaires)"
+    fi
+}
+
+write_cli() {
+    if [ -e "$CLI" ] && ! grep -q "dofus-manager" "$CLI" 2>/dev/null; then
+        warn "$CLI existe déjà et n'appartient pas à Dofus Manager : commande courte non créée"
+        return 0
+    fi
+    cat > "$CLI" << 'EOF'
+#!/bin/sh
+# Commande courte de Dofus Manager (dofus-manager)
+exec /usr/bin/python3 "$HOME/.local/bin/dofus-manager.py" "$@"
+EOF
+    chmod +x "$CLI"
+    ok "Commande courte : dofus (essaie « dofus help »)"
+    case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *) warn "$HOME/.local/bin n'est pas dans le PATH : ouvre un nouveau terminal, ou utilise $CLI" ;;
+    esac
+}
+
+set_audio() {
+    [ -n "$AUDIO" ] || return 0
+    mkdir -p "$CONF_DIR"
+    case "$AUDIO" in
+        mute)   printf 'mute\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : coupé" ;;
+        duck)   printf 'duck 20\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : volume réduit à 20 %" ;;
+        duck:*) printf 'duck %s\n' "${AUDIO#duck:}" > "$CONF_DIR/audio"
+                ok "Son des comptes en arrière-plan : volume réduit à ${AUDIO#duck:} %" ;;
+    esac
+}
+
+set_keep_main() {
+    case "$KEEP_MAIN" in
+        on)  mkdir -p "$CONF_DIR"; : > "$CONF_DIR/audio-keep-main"
+             ok "Son gardé sur le main + le dernier secondaire joué : activé" ;;
+        off) rm -f "$CONF_DIR/audio-keep-main"
+             ok "Son gardé sur le main + le dernier secondaire joué : désactivé" ;;
+    esac
+}
+
+set_preset() {
+    [ -n "$PRESET" ] || return 0
+    mkdir -p "$CONF_DIR"
+    printf '%s\n' "$PRESET" > "$CONF_DIR/fps-preset"
+    ok "Préréglage FPS de ce PC : $PRESET"
+}
+
+# ------------------------------------------------------------------ actions
+
+do_install() {
+    printf '%s%sDOFUS MANAGER%s - installation (compte principal : %s)\n' "$B" "$C" "$N" "$MAIN_ID"
+    check_deps
+    find_zaap
+    ok "zaap-start.sh trouvé : $ZAAP"
+    title "INSTALLATION DES FICHIERS"
+    write_program
+    write_unit
+    write_kwin
+    write_zaap
+    write_cli
+    install_icons
+    set_preset
+    set_audio
+    set_keep_main
+    systemctl --user try-restart dofus-manager.service >/dev/null 2>&1 || true
+    title "TERMINÉ"
+    say "Ferme tous les comptes puis relance-les depuis Zaap."
+    say ""
+    say "${B}Vérifications :${N}"
+    say "  systemctl --user is-active dofus-manager.service"
+    say "  journalctl --user -u dofus-manager -n 20 --no-pager"
+    say "  dofus fps status"
+    say "  dofus audio status"
+}
+
+do_uninstall() {
+    printf '%s%sDOFUS MANAGER%s - désinstallation\n' "$B" "$C" "$N"
+    systemctl --user disable --now dofus-manager.service >/dev/null 2>&1 || true
+    pkill -f "dofus-manager.py icon" >/dev/null 2>&1 || true
+    unmute_dofus
+    rm -f "$UNIT"
+    systemctl --user daemon-reload
+    kwriteconfig6 --file kwinrc --group Plugins --key DofusManagerEnabled false
+    kwin_reload
+    rm -rf "$KWIN_DIR"
+    ok "Service et script KWin retirés"
+    if [ -z "$ZAAP" ]; then
+        local found=()
+        mapfile -t found < <(find "$HOME/.config" "$HOME/.local/share" "$HOME/.var/app" \
+            -name zaap-start.sh 2>/dev/null)
+        [ ${#found[@]} -eq 1 ] && ZAAP="${found[0]}"
+    fi
+    if [ -n "$ZAAP" ] && [ -f "$ZAAP" ]; then
+        write_stock_zaap
+        [ -f "$ZAAP$BACKUP_SUFFIX" ] && say "  (copie d'avant l'installation : $ZAAP$BACKUP_SUFFIX)"
+    else
+        warn "zaap-start.sh non trouvé ou ambigu : relance avec --uninstall --zaap CHEMIN"
+    fi
+    rm -f "$BIN" "$APP_DIR"/dofus-[0-9]*.desktop
+    grep -q "dofus-manager" "$CLI" 2>/dev/null && rm -f "$CLI"
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1
+    ok "Programme, commande dofus et entrées d'icônes retirés"
+    title "TERMINÉ"
+    say "${B}Conservés${N} (à supprimer à la main si besoin) :"
+    say "  $ICON_DIR  $CONF_DIR  $HOME/.config/MangoHud/dofus"
+    say "Relance les comptes depuis Zaap pour retrouver leur classe et leur icône d'origine."
+}
+
+case "$ACTION" in
+    install)   do_install ;;
+    uninstall) do_uninstall ;;
+esac
