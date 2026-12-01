@@ -28,6 +28,9 @@ ICON_DIR="$HOME/.local/share/dofus-icons"
 CONF_DIR="$HOME/.config/dofus-manager"
 APP_DIR="$HOME/.local/share/applications"
 BACKUP_SUFFIX=".bak-installer"
+RULE_DOFUS="dofus-manager"               # groupes des règles KWin créées par l'installateur
+RULE_DOFUS_OLD="dofus-manager-dofus"     # ancien nom, retiré s'il existe
+RULE_GANYMEDE="dofus-manager-ganymede"
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
 else B=""; G=""; Y=""; R=""; C=""; N=""; fi
@@ -44,7 +47,7 @@ Usage : install-dofus-manager [options]
   --main-id ID        ACCOUNT_ID du compte principal (défaut : 122152715)
   --icons DOSSIER     copie les icônes <ACCOUNT_ID>.png de ce dossier
   --fps NOM           limites FPS de ce PC : off ou default (aucune limite), standard (60/30) ou high (120/60)
-  --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (ex. duck:20)
+  --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (35 par défaut, ex. duck:20)
   --keep-main on|off  son gardé sur le main + le dernier secondaire joué (off par défaut)
   --uninstall         désinstalle et remet zaap-start.sh d'origine
   -h, --help          affiche cette aide
@@ -129,10 +132,10 @@ check_deps() {
     python3 -c "import gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio" 2>/dev/null \
         || die "module Python gi (Gio) introuvable"
     local c
-    for c in systemctl busctl kwriteconfig6; do
+    for c in systemctl busctl kwriteconfig6 kreadconfig6; do
         command -v "$c" >/dev/null || die "$c introuvable"
     done
-    ok "python3, gi, systemctl, busctl, kwriteconfig6"
+    ok "python3, gi, systemctl, busctl, kwriteconfig6, kreadconfig6"
     if command -v pactl >/dev/null; then ok "pactl : gestion du son active"
     else warn "Pactl absent : la gestion du son sera inactive"; fi
     if [ -x /usr/bin/mangohud ]; then ok "MangoHud : limites FPS actives"
@@ -197,7 +200,7 @@ KEEP_LAST_DOFUS = True       # le dernier compte Dofus garde le son si le focus 
 MUTE_DELAY_MS = 500          # délai avant de couper un compte qui perd le focus
 AUDIO_FILE = os.path.join(os.path.expanduser("~/.config/dofus-manager"), "audio")
 KEEP_MAIN_FLAG = os.path.join(os.path.expanduser("~/.config/dofus-manager"), "audio-keep-main")
-DUCK_DEFAULT = 20            # volume (%) des comptes en arrière-plan en mode "duck"
+DUCK_DEFAULT = 35            # volume (%) des comptes en arrière-plan en mode "duck"
 
 # --- Daemon ---
 IDLE_STOP = 60               # s sans instance Dofus avant l'arrêt
@@ -815,7 +818,7 @@ def run_audio(args):
                 except ValueError:
                     pct = -1
                 if not 0 <= pct <= 100:
-                    print("Usage : dofus audio duck [VOLUME]   (VOLUME entre 0 et 100, défaut 20)")
+                    print("Usage : dofus audio duck [VOLUME]   (VOLUME entre 0 et 100, défaut 35)")
                     sys.exit(2)
             line = f"duck {pct}"
         os.makedirs(CONF_DIR, exist_ok=True)
@@ -945,6 +948,100 @@ EOF
     ok "Script KWin : $KWIN_DIR"
 }
 
+# --------------------------------------------------------------- règles KWin
+
+# Une autre règle (pas la nôtre) vise-t-elle déjà cette classe ? (motif insensible à la casse)
+rule_exists() {
+    python3 - "$HOME/.config/kwinrulesrc" "$1" "$RULE_DOFUS" "$RULE_GANYMEDE" "$RULE_DOFUS_OLD" << 'EOF'
+import configparser, sys
+path, pattern, *ours = sys.argv[1:]
+c = configparser.ConfigParser(interpolation=None, strict=False)
+c.optionxform = str
+try:
+    c.read(path)
+except configparser.Error:
+    sys.exit(1)
+for g in c.sections():
+    if g in ours or g == "General":
+        continue
+    if pattern in c[g].get("wmclass", "").lower():
+        sys.exit(0)
+sys.exit(1)
+EOF
+}
+
+rule_order_add() {
+    local order
+    order=$(kreadconfig6 --file kwinrulesrc --group General --key Order)
+    case ",$order," in *",$1,"*) return 0 ;; esac
+    kwriteconfig6 --file kwinrulesrc --group General --key Order "${order:+$order,}$1"
+}
+
+rule_order_remove() {
+    local order
+    order=$(kreadconfig6 --file kwinrulesrc --group General --key Order)
+    order=$(printf '%s' "$order" | tr ',' '\n' | grep -v -x -F "$1" | paste -sd, -)
+    kwriteconfig6 --file kwinrulesrc --group General --key Order "$order"
+}
+
+rule_set() {  # groupe clé valeur
+    kwriteconfig6 --file kwinrulesrc --group "$1" --key "$2" "$3"
+}
+
+remove_rule_group() {
+    local k
+    grep -q "^\[$1\]" "$HOME/.config/kwinrulesrc" 2>/dev/null || return 0
+    for k in Description wmclass wmclassmatch types decorationpolicy decorationpolicyrule \
+             maximizehoriz maximizehorizrule maximizevert maximizevertrule skipswitcher skipswitcherrule; do
+        kwriteconfig6 --file kwinrulesrc --group "$1" --key "$k" --delete
+    done
+    rule_order_remove "$1"
+}
+
+write_rules() {
+    remove_rule_group "$RULE_DOFUS_OLD"
+    if rule_exists "dofus.x64" && ! grep -q "^\[$RULE_DOFUS\]" "$HOME/.config/kwinrulesrc" 2>/dev/null; then
+        ok "Règle KWin Dofus : déjà présente sur ce PC, conservée"
+    else
+        rule_set "$RULE_DOFUS" Description "Dofus : maximisé, sans barre de titre (Dofus Manager)"
+        rule_set "$RULE_DOFUS" wmclass "Dofus.x64"
+        rule_set "$RULE_DOFUS" wmclassmatch 2          # correspondance partielle : Dofus.x64-<compte> aussi
+        rule_set "$RULE_DOFUS" types 1                 # fenêtres normales
+        rule_set "$RULE_DOFUS" decorationpolicy none
+        rule_set "$RULE_DOFUS" decorationpolicyrule 2  # forcer
+        rule_set "$RULE_DOFUS" maximizehoriz true
+        rule_set "$RULE_DOFUS" maximizehorizrule 3     # appliquer au démarrage
+        rule_set "$RULE_DOFUS" maximizevert true
+        rule_set "$RULE_DOFUS" maximizevertrule 3
+        rule_order_add "$RULE_DOFUS"
+        ok "Règle KWin Dofus : maximisé, sans barre de titre ni cadre"
+    fi
+    if rule_exists "ganymede" && ! grep -q "^\[$RULE_GANYMEDE\]" "$HOME/.config/kwinrulesrc" 2>/dev/null; then
+        ok "Règle KWin Ganymède : déjà présente sur ce PC, conservée"
+    else
+        rule_set "$RULE_GANYMEDE" Description "Ganymede : hors du sélecteur de fenêtres (Dofus Manager)"
+        rule_set "$RULE_GANYMEDE" wmclass "ganymede"
+        rule_set "$RULE_GANYMEDE" wmclassmatch 1       # correspondance exacte
+        rule_set "$RULE_GANYMEDE" skipswitcher true
+        rule_set "$RULE_GANYMEDE" skipswitcherrule 2   # forcer
+        rule_order_add "$RULE_GANYMEDE"
+        ok "Règle KWin Ganymède : hors d'Alt+Tab, toujours cliquable"
+    fi
+}
+
+remove_rules() {
+    local g k
+    for g in "$RULE_DOFUS" "$RULE_DOFUS_OLD" "$RULE_GANYMEDE"; do
+        grep -q "^\[$g\]" "$HOME/.config/kwinrulesrc" 2>/dev/null || continue
+        for k in Description wmclass wmclassmatch types decorationpolicy decorationpolicyrule \
+                 maximizehoriz maximizehorizrule maximizevert maximizevertrule skipswitcher skipswitcherrule; do
+            kwriteconfig6 --file kwinrulesrc --group "$g" --key "$k" --delete
+        done
+        rule_order_remove "$g"
+    done
+    ok "Règles KWin créées par l'installateur retirées (les tiennes sont conservées)"
+}
+
 write_zaap() {
     if [ ! -f "$ZAAP$BACKUP_SUFFIX" ]; then
         cp -p "$ZAAP" "$ZAAP$BACKUP_SUFFIX"
@@ -1065,7 +1162,7 @@ set_audio() {
     mkdir -p "$CONF_DIR"
     case "$AUDIO" in
         mute)   printf 'mute\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : coupé" ;;
-        duck)   printf 'duck 20\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : volume réduit à 20 %" ;;
+        duck)   printf 'duck 35\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : volume réduit à 35 %" ;;
         duck:*) printf 'duck %s\n' "${AUDIO#duck:}" > "$CONF_DIR/audio"
                 ok "Son des comptes en arrière-plan : volume réduit à ${AUDIO#duck:} %" ;;
     esac
@@ -1098,6 +1195,8 @@ do_install() {
     write_program
     write_unit
     write_kwin
+    write_rules
+    kwin_reload
     write_zaap
     write_cli
     install_icons
@@ -1125,6 +1224,8 @@ do_uninstall() {
     kwriteconfig6 --file kwinrc --group Plugins --key DofusManagerEnabled false
     kwin_reload
     rm -rf "$KWIN_DIR"
+    remove_rules
+    kwin_reload
     ok "Service et script KWin retirés"
     if [ -z "$ZAAP" ]; then
         local found=()
