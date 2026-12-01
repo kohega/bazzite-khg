@@ -6,7 +6,7 @@ My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzit
 
 ## System changes
 
-- Mount points `/data`, `/videos` and `/games`
+- Mount points `/data`, `/videos`, `/games` and `/freebox`
 - Services enabled: Podman socket, Syncthing, ZeroTier, LACT, Samba, TuneD and automatic updates (uupd)
 - Wake-on-LAN on `enp*s0` network interfaces
 - udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
@@ -118,4 +118,4 @@ Run them with `ujust <recipe>`.
 
 ## Samba
 
-`/data`, `/videos` and `/games` are shared with administrators (the `wheel` group). Set a Samba password once with `sudo smbpasswd -a $USER`.
+`/data`, `/videos` and `/games` are shared with administrators (the `wheel` group). Set a Samba password once with `sudo smbpasswd -a $USER`. `ujust setup-fstab` gives the shared folders the SELinux label Samba needs.
