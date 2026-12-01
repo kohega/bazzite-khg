@@ -1,12 +1,14 @@
 #!/bin/bash
 
+source /usr/libexec/screenprofiler/mangohud.sh
 
-sed -i 's/^fps_limit=.*/fps_limit=165,120,0/' "$HOME/.config/MangoHud/MangoHud.conf"
-echo "MangoHud : fps_limit=165,120,0"
-
-echo
 echo "Chargement du profil : Native"
 
-/usr/bin/screenprofilercmd load native
+if ! /usr/bin/screenprofilercmd load native; then
+    echo "Impossible de charger le profil native." >&2
+    exit 1
+fi
 
-exit $?
+set_fps_limit 165,120,0 || echo "WARNING: limite FPS non modifiée" >&2
+
+exit 0

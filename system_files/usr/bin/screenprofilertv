@@ -1,8 +1,13 @@
 #!/bin/bash
 
-export XDG_RUNTIME_DIR="/run/user/1000"
-export WAYLAND_DISPLAY="wayland-0"
-export DISPLAY=":0"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export DISPLAY="${DISPLAY:-:0}"
+
+source /usr/libexec/screenprofiler/mangohud.sh
+
+# Sortie HDMI de la TV : l'adresse PCI peut changer, pas la fin du nom
+TV_SINK_SUFFIX="hdmi-surround71-extra3"
 
 # Récupère dynamiquement le XAUTHORITY de la session graphique en cours
 _xauth="$(cat /proc/$(pgrep -u "$USER" -x plasmashell | head -1)/environ 2>/dev/null | tr '\0' '\n' | grep '^XAUTHORITY=' | cut -d= -f2-)"
@@ -12,14 +17,32 @@ else
   echo "[screenprofilertv] WARNING: impossible de déterminer XAUTHORITY (plasmashell introuvable ?)"
 fi
 
-# Launch the program with the resolution as an argument
-for i in {1..2}; do
-  /usr/bin/screenprofilercmd load tv 0
+# Profil chargé deux fois : seul le résultat du second essai compte
+/usr/bin/screenprofilercmd load tv 0
+if ! /usr/bin/screenprofilercmd load tv 0; then
+  echo "[screenprofilertv] ERROR: impossible de charger le profil tv" >&2
+  exit 1
+fi
+
+# La sortie audio peut mettre quelques secondes à apparaître
+for _ in {1..10}; do
+  tv_sink="$(pactl list short sinks | awk -v s=".$TV_SINK_SUFFIX" '!found && substr($2, length($2) - length(s) + 1) == s { print $2; found = 1 }')"
+  [ -n "$tv_sink" ] && break
+  sleep 1
 done
-pactl set-default-sink alsa_output.pci-0000_28_00.1.hdmi-surround71-extra3
+
+if [ -z "$tv_sink" ]; then
+  echo "[screenprofilertv] ERROR: sortie audio TV ($TV_SINK_SUFFIX) introuvable" >&2
+  exit 1
+fi
+
+if ! pactl set-default-sink "$tv_sink"; then
+  echo "[screenprofilertv] ERROR: impossible de sélectionner la sortie audio $tv_sink" >&2
+  exit 1
+fi
 echo "TV HDMI output set."
-sed -i 's/^fps_limit=.*/fps_limit=120,0/' ~/.config/MangoHud/MangoHud.conf
-echo "MangoHud configuration updated successfully."
+
+set_fps_limit 120,0 || echo "[screenprofilertv] WARNING: limite FPS non modifiée" >&2
 
 # Si Steam tourne déjà, on ramène juste Big Picture au premier plan
 # (on saute le +quit/relaunch de bazzite-steam-bpm, qui est là pour
@@ -34,3 +57,5 @@ else
   /usr/bin/bazzite-steam-bpm > /dev/null 2>&1 &
   echo "bazzite-steam-bpm launched successfully (PID: $!)."
 fi
+
+exit 0
