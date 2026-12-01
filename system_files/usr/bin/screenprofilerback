@@ -1,6 +1,10 @@
 #!/bin/bash
 
+source /usr/libexec/screenprofiler/session.sh
 source /usr/libexec/screenprofiler/mangohud.sh
+
+# Affichage de la session locale, même lancé par SSH
+import_session_env || exit 1
 
 echo "Chargement du profil : Native"
 

@@ -1,21 +1,13 @@
 #!/bin/bash
 
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-export DISPLAY="${DISPLAY:-:0}"
-
+source /usr/libexec/screenprofiler/session.sh
 source /usr/libexec/screenprofiler/mangohud.sh
 
 # Sortie HDMI de la TV : l'adresse PCI peut changer, pas la fin du nom
 TV_SINK_SUFFIX="hdmi-surround71-extra3"
 
-# Récupère dynamiquement le XAUTHORITY de la session graphique en cours
-_xauth="$(cat /proc/$(pgrep -u "$USER" -x plasmashell | head -1)/environ 2>/dev/null | tr '\0' '\n' | grep '^XAUTHORITY=' | cut -d= -f2-)"
-if [ -n "$_xauth" ]; then
-  export XAUTHORITY="$_xauth"
-else
-  echo "[screenprofilertv] WARNING: impossible de déterminer XAUTHORITY (plasmashell introuvable ?)"
-fi
+# Affichage et son de la session locale, même lancé par SSH
+import_session_env || exit 1
 
 # Profil chargé deux fois : seul le résultat du second essai compte
 /usr/bin/screenprofilercmd load tv 0
