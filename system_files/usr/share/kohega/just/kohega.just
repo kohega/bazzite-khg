@@ -210,6 +210,7 @@ install-spotx:
     bash <(curl -fsSL https://spotx-official.github.io/run.sh)
 
 install-discord-rpc:
+    rm -rf /tmp/discord-rpc
     git clone https://github.com/Arcitec/discord-flatpak-rpc-bridge.git /tmp/discord-rpc
     cd /tmp/discord-rpc && chmod +x install.sh && ./install.sh
 
@@ -231,16 +232,34 @@ setup-ssh:
 
     [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || { echo "Invalid SSH port"; exit 1; }
 
-    if grep -qE '^[#[:space:]]*Port[[:space:]]+' /etc/ssh/sshd_config; then
-        sudo sed -i -E "s/^[#[:space:]]*Port[[:space:]].*/Port $SSH_PORT/" /etc/ssh/sshd_config
-    else
-        echo "Port $SSH_PORT" | sudo tee -a /etc/ssh/sshd_config >/dev/null
-    fi
-
     sudo semanage port -a -t ssh_port_t -p tcp "$SSH_PORT" 2>/dev/null || \
         sudo semanage port -m -t ssh_port_t -p tcp "$SSH_PORT"
 
-    sudo sshd -t
+    CONFIG=/etc/ssh/sshd_config
+    DROPIN=/etc/ssh/sshd_config.d/30-custom-port.conf
+    BACKUP=$(mktemp -d)
+    sudo cp -a "$CONFIG" "$BACKUP/sshd_config"
+    if sudo test -f "$DROPIN"; then sudo cp -a "$DROPIN" "$BACKUP/dropin"; fi
+
+    # Les lignes Port actives s'ajouteraient à celle du drop-in
+    sudo sed -i -E 's/^[[:space:]]*Port[[:space:]]/#&/' "$CONFIG"
+    echo "Port $SSH_PORT" | sudo tee "$DROPIN" > /dev/null
+
+    if ! sudo sshd -t; then
+        echo "Invalid SSH configuration, restoring the previous one"
+        sudo cp -a "$BACKUP/sshd_config" "$CONFIG"
+        if sudo test -f "$BACKUP/dropin"; then
+            sudo cp -a "$BACKUP/dropin" "$DROPIN"
+        else
+            sudo rm -f "$DROPIN"
+        fi
+        sudo rm -rf "$BACKUP"
+        exit 1
+    fi
+    sudo rm -rf "$BACKUP"
+
+    sudo firewall-cmd --permanent --add-port="$SSH_PORT/tcp"
+    sudo firewall-cmd --reload
     sudo systemctl restart sshd
 
 # Restore main PC
@@ -248,7 +267,7 @@ restore-khg: install-system-flatpaks
     #!/usr/bin/env bash
     set -euo pipefail
     command -v chezmoi >/dev/null || brew install chezmoi
-    gh auth login
+    gh auth status > /dev/null 2>&1 || gh auth login
 
     chezmoi init --apply kohega/dotfiles
 
@@ -259,20 +278,30 @@ restore-khg: install-system-flatpaks
     sudo timedatectl set-local-rtc '0'
     sudo systemctl disable NetworkManager-wait-online.service
     systemctl disable --now --user ntfs-nag.service
-    sudo systemctl enable --now sshd lactd smb
+    sudo systemctl enable --now lactd smb
     systemctl --user enable --now ydotoold.service
     systemctl mask --now --user ntfs-nag.service
 
 
     echo "" | sudo tee /etc/systemd/zram-generator.conf
-    echo "unShaderBackgroundProcessingThreads 10" >> ~/.steam/steam/steam_dev.cfg
-    echo "@nClientDownloadEnableHTTP2PlatformLinux 0" >> ~/.steam/steam/steam_dev.cfg
+    for line in "unShaderBackgroundProcessingThreads 10" "@nClientDownloadEnableHTTP2PlatformLinux 0"; do
+        grep -qxF -- "$line" ~/.steam/steam/steam_dev.cfg 2> /dev/null || echo "$line" >> ~/.steam/steam/steam_dev.cfg
+    done
 
-    sudo firewall-cmd --change-interface=enp34s0 --zone=home --permanent
+    interface=$(LC_ALL=C nmcli -t -f DEVICE,TYPE,STATE device | awk -F: '$2 == "ethernet" && $3 ~ /^connected/ { print $1; exit }')
+    if [[ -n "$interface" ]]; then
+        sudo firewall-cmd --change-interface="$interface" --zone=home --permanent
+    else
+        echo "No connected Ethernet interface, firewall zone not assigned"
+    fi
     sudo firewall-cmd --set-default-zone=home
     sudo firewall-cmd --permanent --add-port={29997,47984,47989,47990,48010}/tcp --add-port={47998,47999,48000,48002,48010}/udp
     sudo firewall-cmd --permanent --add-service={ssh,samba,samba-client,syncthing,syncthing-gui,syncthing-relay,zerotier,spotify-sync,steam-lan-transfer,steam-streaming}
     sudo firewall-cmd --reload
+
+    # Après le choix de la zone par défaut ; sshd ne démarre qu'avec le bon port
+    just setup-ssh
+    sudo systemctl enable sshd
 
     mkdir -p "$HOME/.var/app/tv.kodi.Kodi"
     ln -sfn "$HOME/.kodi" "$HOME/.var/app/tv.kodi.Kodi/data"
@@ -283,9 +312,7 @@ restore-khg: install-system-flatpaks
 
     just install-discord-rpc
     just install-spotx
-    just wol
     just setup-fstab
-    just setup-ssh
     just setup-sudoers
 
     sudo systemctl daemon-reload
