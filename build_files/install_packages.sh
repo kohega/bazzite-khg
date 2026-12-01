@@ -11,7 +11,7 @@ log() {
 log "Installing RPM packages"
 # /usr/local links to /var/usrlocal, which the Canon RPM needs to exist
 mkdir -p /var/usrlocal
-for rpm_file in ctx/rpm/*.rpm; do
+for rpm_file in /ctx/rpm/*.rpm; do
     if [ -f "$rpm_file" ]; then
         dnf5 install -y "$rpm_file"
     fi

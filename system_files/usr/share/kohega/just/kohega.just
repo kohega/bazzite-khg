@@ -311,9 +311,6 @@ restore-khg: install-system-flatpaks
     just setup-ssh
     sudo systemctl enable sshd
 
-    mkdir -p "$HOME/.var/app/tv.kodi.Kodi"
-    ln -sfn "$HOME/.kodi" "$HOME/.var/app/tv.kodi.Kodi/data"
-
     mkdir -p "$HOME/.var/app/org.prismlauncher.PrismLauncher/data"
     rm -rf "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
     ln -sfn "$HOME/.config/PrismLauncher" "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
