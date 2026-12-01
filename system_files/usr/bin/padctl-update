@@ -17,7 +17,8 @@ MAPPING="${MAPPING:-}"
 BRANCH="${BRANCH:-}"
 PREFIX="${HOME}/.local"
 BREW_PREFIX="/home/linuxbrew/.linuxbrew"
-PADCTL_GIT_URL="${PADCTL_GIT_URL:-https://github.com/BANANASJIM/padctl.git}"PADCTL_REPO_AUTO_MANAGED=false
+PADCTL_GIT_URL="${PADCTL_GIT_URL:-https://github.com/BANANASJIM/padctl.git}"
+PADCTL_REPO_AUTO_MANAGED=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do

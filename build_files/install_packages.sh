@@ -136,8 +136,12 @@ dnf5 install --setopt=install_weak_deps=False --allowerasing --enable-repo="*rpm
 
 log "Installing Citrix"
 /ctx/download-icaclient.sh
+# The Citrix installer lowers UID_MIN to 800 in login.defs to create its log user: keep the original
+cp -p /etc/login.defs /tmp/login.defs.orig
 rpm -i --nodeps --nosignature ICAClient-rhel-*.rpm
 rm -f ICAClient-rhel-*.rpm
+cp -p /tmp/login.defs.orig /etc/login.defs
+rm -f /etc/login.defs.bak /tmp/login.defs.orig
 
 log "Installing OmniRCM"
 # Too large for git: fetch the latest release

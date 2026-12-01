@@ -9,6 +9,9 @@ log() {
 
 log "Building initramfs"
 
+# /root links to /var/roothome, which dracut copies
+mkdir -p /var/roothome
+
 # Get kernel version and build initramfs
 KERNEL_VERSION="$(dnf5 repoquery --installed --queryformat='%{evr}.%{arch}' kernel)"
 /usr/bin/dracut \

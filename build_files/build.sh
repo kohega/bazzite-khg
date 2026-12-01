@@ -31,6 +31,17 @@ mkdir -p /opt /var/opt
 log "Installing apps"
 echo_group /ctx/install_packages.sh
 
+log "Checking the libraries of bundled programs"
+for program in /usr/bin/{spectacleb,spectacler,OmniRCM} /usr/lib64/ladspa/librnnoise_ladspa.so; do
+    [ -f "$program" ] || { echo "Missing program: $program" >&2; exit 1; }
+    # ldd fails on a static binary, which needs no library: only "not found" is an error
+    libraries="$(ldd "$program" 2>&1 || true)"
+    if grep 'not found' <<< "$libraries"; then
+        echo "Missing library for $program" >&2
+        exit 1
+    fi
+done
+
 log "Allow Samba on home dirs"
 #setsebool -P samba_enable_home_dirs=1
 

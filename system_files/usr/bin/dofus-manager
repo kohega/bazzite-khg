@@ -47,7 +47,7 @@ Usage : dofus-manager [options]
   --main-id ID        ACCOUNT_ID du compte principal (défaut : 122152715)
   --icons DOSSIER     copie les icônes <ACCOUNT_ID>.png de ce dossier
   --fps NOM           limites FPS de ce PC : off ou default (aucune limite), standard (60/30) ou high (120/60)
-  --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (35 par défaut, ex. duck:20)
+  --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (sans VOLUME : duck_default de la config, sinon 35 ; ex. duck:20)
   --keep-main on|off  son gardé sur le main + le dernier secondaire joué (off par défaut)
   --uninstall         désinstalle et remet zaap-start.sh d'origine
   -h, --help          affiche cette aide
@@ -764,9 +764,11 @@ def run_icon(acc):
 
     def ensure_desktop_file():
         path = os.path.join(APP_DIR, f"dofus-{acc}.desktop")
-        if (os.path.dirname(png) == SYS_ICON_DIR
+        renamed = ACCOUNTS.get(acc) != _DEFAULTS["ACCOUNTS"].get(acc)
+        if (not renamed and os.path.dirname(png) == SYS_ICON_DIR
                 and os.path.exists(os.path.join(SYS_APP_DIR, f"dofus-{acc}.desktop"))):
-            # le lanceur de l'image suffit : une ancienne copie locale le masquerait
+            # le lanceur de l'image suffit (sauf nom changé dans [accounts]) :
+            # une ancienne copie locale le masquerait
             if os.path.exists(path):
                 os.remove(path)
                 subprocess.run(["kbuildsycoca6"], check=False)
@@ -1333,7 +1335,12 @@ set_audio() {
     mkdir -p "$CONF_DIR"
     case "$AUDIO" in
         mute)   printf 'mute\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : coupé" ;;
-        duck)   printf 'duck 35\n' > "$CONF_DIR/audio"; ok "Son des comptes en arrière-plan : volume réduit à 35 %" ;;
+        # sans volume : le programme installé applique duck_default de la config
+        duck)   if /usr/bin/python3 "$BIN" audio duck >/dev/null; then
+                    ok "Son des comptes en arrière-plan : volume réduit à $(cut -d' ' -f2 "$CONF_DIR/audio") %"
+                else
+                    warn "Réglage du son impossible : lance « dofus audio duck »"
+                fi ;;
         duck:*) printf 'duck %s\n' "${AUDIO#duck:}" > "$CONF_DIR/audio"
                 ok "Son des comptes en arrière-plan : volume réduit à ${AUDIO#duck:} %" ;;
     esac
