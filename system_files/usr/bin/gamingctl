@@ -1,10 +1,7 @@
 #!/bin/bash
 set -u
 
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-# Toujours la session locale, même avec la redirection X11 de SSH
-export WAYLAND_DISPLAY="wayland-0"
-export DISPLAY=":0"
+source /usr/libexec/screenprofiler/session.sh
 
 # Attend que plasmashell soit lancé (utile juste après un réveil WoL à froid,
 # où sshd répond avant que la session graphique soit complètement chargée).
@@ -29,6 +26,9 @@ wait_for_plasmashell() {
 if ! wait_for_plasmashell; then
     exit 1
 fi
+
+# Toujours la session locale, même avec la redirection X11 de SSH
+import_session_env || exit 1
 
 case "${1:-}" in
 

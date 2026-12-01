@@ -6,7 +6,11 @@
 
 SUNSHINE_LOG="$HOME/.config/sunshine/sunshine.log"
 SCREENPROFILERCMD="/usr/bin/screenprofilercmd"
+source /usr/libexec/screenprofiler/session.sh
 source /usr/libexec/screenprofiler/mangohud.sh
+
+# Affichage de la session locale, même lancé par SSH
+import_session_env || exit 1
 
 # ============================================================
 # Résolution
