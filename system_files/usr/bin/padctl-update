@@ -2,9 +2,10 @@
 # Installe ou met à jour padctl (https://github.com/BANANASJIM/padctl) avec son
 # script officiel pour Bazzite. Il installe dans /usr/local : la reconnexion à chaud
 # passe par un service système, qui ne peut pas exécuter un programme du dossier personnel.
+# Seules les sources restent dans le dossier personnel.
 set -euo pipefail
 
-repo="$HOME/Games/padctl"
+repo="$HOME/.local/programs/padctl"
 
 if [ ! -d "$repo/.git" ]; then
     mkdir -p "$(dirname "$repo")"
@@ -16,7 +17,6 @@ script="$(mktemp)"
 trap 'rm -f "$script"' EXIT
 cp "$repo/scripts/bazzite-setup.sh" "$script"
 
-# Lancé hors du dépôt, le script gère et met à jour ~/Games/padctl.
+# Avec ce chemin, le script récupère les mises à jour sans écraser les modifications locales.
 # Mapping de la manette : vader5, ou MAPPING=autre padctl-update
-cd "$HOME"
-bash "$script" --mapping "${MAPPING:-vader5}" "$@"
+bash "$script" "$repo" --mapping "${MAPPING:-vader5}" "$@"
