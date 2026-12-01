@@ -10,7 +10,6 @@ My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzit
 - Services enabled: Podman socket, Syncthing, ZeroTier, LACT, Samba, TuneD and automatic updates (uupd)
 - Wake-on-LAN on `enp*s0` network interfaces
 - udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
-- Bazzite's default Flatpak install list is removed
 - EDID file for a virtual display for Sunshine, dumped from my TV, up to 4K120 HDR10+/DV:
     - 1280x720@120
     - 1280x800@60/120
@@ -29,25 +28,20 @@ The screen profile scripts need [screenprofiler](https://github.com/kohega/scree
 
 | Command | Action |
 |---|---|
-| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution and set the MangoHud FPS limit |
+| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution from logs and set the MangoHud FPS limit |
 | `screenprofilertv` | Switch to the TV profile and HDMI audio, then open Steam Big Picture |
 | `screenprofilerback` | Restore the native profile and FPS limit |
-| `gamingctl start\|stop` | Start or stop TV gaming mode |
-| `hdr-on <command>` | Run a command with Proton Wayland and HDR enabled |
+| `gamingctl start\|stop` | Switch to my TV couch gaming mode |
+| `hdr-on <command>` | Wrapper with Proton Wayland and HDR enabled |
 | `boot-windows` | Reboot once into Windows |
 | `pwrate` | Change the PipeWire sample rate |
 | `padctl-update` | Build and install [padctl](https://github.com/BANANASJIM/padctl) for the controller |
 
-## Look and feel
-
-- [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde) (Plasma, Kvantum, window decorations and colors)
-- Kuro OLED look-and-feel
-- KWin scripts and a thermal monitor widget
-- Wallpapers
+## Theme
+- [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
 
 ## Installed on top of Bazzite
 
-The package list is in [install_packages.sh](build_files/install_packages.sh).
 
 ### Productivity and utilities
 | Application | Description |
@@ -105,27 +99,22 @@ The package list is in [install_packages.sh](build_files/install_packages.sh).
 | ydotool | Keyboard and mouse automation |
 | Gaze | Face authentication, an alternative to Windows Hello |
 
-Eddie and OmniRCM are downloaded from their latest release at build time.
-
 ## ujust recipes
 
 Run them with `ujust <recipe>`.
 
 | Recipe | Action |
 |---|---|
-| `restore-khg` | Restore the main PC (dotfiles, services, firewall and the setup recipes below) |
+| `restore-khg` | Restore the main PC (dotfiles, services, firewall, setup recipes) |
 | `install-system-flatpaks` | Install the [Flatpak list](system_files/usr/share/kohega/flatpaks) |
 | `install-appimages` | Install the [AppImage list](system_files/usr/share/kohega/appimages) through Gear Lever |
-| `setup-fstab` | Add the data, video and network drives |
-| `setup-ssh` | Set the SSH port |
-| `setup-sudoers` | Allow selected commands without a password |
 | `virtual-display` | Add a virtual display from the EDID file |
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
 | `fix-bt` | Restart Bluetooth |
 | `fix-webcam` | Restart the webcam driver |
-| `clean` | Remove unused images, Flatpaks and old deployments, empty `~/.cache`, trim system logs and drop the RAM cache |
+| `clean` | Remove unused images, Flatpaks and old deployments |
 
 ## Samba
 
