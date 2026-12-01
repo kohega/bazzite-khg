@@ -9,70 +9,74 @@ install-appimages:
     #!/usr/bin/env bash
     set -euo pipefail
 
+    APP_DIR="$HOME/Applications"
     DOWNLOAD_DIR="${XDG_DOWNLOAD_DIR:-${HOME}/Downloads}"
     [ ! -d "$DOWNLOAD_DIR" ] && DOWNLOAD_DIR="$HOME"
 
     # Install Gear Lever if not installed
     flatpak list | grep -q "it.mijorus.gearlever" || flatpak --user -y install it.mijorus.gearlever
 
-    while IFS=, read -r name url; do
-      [ -z "$name" -o -z "$url" ] && continue
-      echo "Processing $name..."
+    gearlever() { flatpak run it.mijorus.gearlever "$@" < /dev/null; }
+    list_appimages() { find "$APP_DIR" -maxdepth 1 -iname '*.appimage' 2> /dev/null | sort; }
 
-      # Skip if installed
-      if flatpak run it.mijorus.gearlever --list-installed | grep -qi "$name"; then
-        echo "$name already installed"
-        continue
-      fi
+    # The first column is the file name Gear Lever gives the app in ~/Applications
+    while IFS=, read -r name url <&3 || [[ -n "${name:-}" ]]; do
+        [[ -z "$name" || -z "$url" ]] && continue
+        echo "Processing $name..."
+        app_path="$APP_DIR/${name}.appimage"
 
-      # Initialize variables for update source
-      repo=""
-      release_file_pattern=""
-
-      # Handle GitHub URLs
-      if [[ "$url" =~ github.com/([^/]+/[^/]+)/releases/download/ ]]; then
-        repo="${BASH_REMATCH[1]}"
-        # Extract the release file pattern from the URL
-        release_file_pattern=$(echo "$url" | grep -oE '[^/]+$' | sed 's/\*/\*/g')
-        # Resolve wildcard URL for GitHub
-        if [[ "$url" == *"*"* ]]; then
-          pattern=$(echo "$release_file_pattern" | sed 's/\./\\./g; s/\*/.*/g')
-          assets_url="https://api.github.com/repos/$repo/releases"
-          url=$(curl -sL -H "User-Agent: kohega-appimage-installer" "$assets_url" | \
-                jq -r ".[].assets[].browser_download_url" | \
-                grep -E "$pattern" | \
-                head -n1)
-          [ -z "$url" ] && { echo "No matching release found for $name"; continue; }
+        repo=""
+        pattern=""
+        if [[ "$url" =~ github\.com/([^/]+/[^/]+)/releases/download/[^/]+/([^/]+)$ ]]; then
+            repo="${BASH_REMATCH[1]}"
+            pattern="${BASH_REMATCH[2]}"
         fi
-      fi
 
-      # Download and install
-      appimage="$DOWNLOAD_DIR/${name}.AppImage"
-      if aria2c --dir="$(dirname "$appimage")" --out="$(basename "$appimage")" --max-tries=3 --connect-timeout=30 "$url" && \
-        chmod +x "$appimage" && \
-        flatpak run it.mijorus.gearlever --integrate "$appimage" -y; then
-        echo "$name integrated successfully."
-
-        # Find the AppImage path in Gear Lever's Applications directory
-        app_path="${HOME}/Applications/${name}.appimage"
-
-        # Set update source for GitHub AppImages
-        if [ -n "$repo" ] && [ -n "$release_file_pattern" ]; then
-          echo "Setting update source for $name..."
-          flatpak run it.mijorus.gearlever --set-update-source "$app_path" \
-            --manager GithubUpdater \
-            repo="$repo" \
-            repo_filename="$release_file_pattern" \
-            allow_prereleases=false
-          echo "Update source configured for $name."
+        if [[ -f "$app_path" ]]; then
+            echo "$name already installed"
         else
-          echo "No update source configured for $name (not a GitHub AppImage)."
+            download_url="$url"
+            # Resolve wildcard URL: latest stable release holding a matching file
+            if [[ -n "$repo" && "$url" == *"*"* ]]; then
+                regex="^$(sed 's/\./\\./g; s/\*/.*/g' <<< "$pattern")\$"
+                download_url=$(curl -fsSL -H "User-Agent: appimage-installer" "https://api.github.com/repos/$repo/releases" |
+                    jq -r --arg re "$regex" 'first(.[] | select((.draft or .prerelease) | not) | .assets[] | select(.name | test($re)) | .browser_download_url) // empty') || download_url=""
+                if [[ -z "$download_url" ]]; then
+                    echo "No matching release found for $name"
+                    continue
+                fi
+            fi
+
+            appimage="$DOWNLOAD_DIR/${name}.AppImage"
+            before=$(list_appimages)
+            if aria2c --dir="$DOWNLOAD_DIR" --out="${name}.AppImage" --allow-overwrite=true --max-tries=3 --connect-timeout=30 "$download_url" < /dev/null &&
+                chmod +x "$appimage" &&
+                gearlever --integrate "$appimage" -y; then
+                echo "$name integrated successfully."
+                new_path=$(comm -13 <(echo "$before") <(list_appimages) | sed -n '1p')
+                if [[ -n "$new_path" && "$new_path" != "$app_path" ]]; then
+                    echo "WARNING: $name was saved as $(basename "$new_path"), update the list"
+                    app_path="$new_path"
+                fi
+            else
+                echo "Failed to install $name"
+            fi
+            rm -f "$appimage"
         fi
-      else
-        echo "Failed to install $name"
-      fi
-      rm -f "$appimage"
-    done < /usr/share/kohega/appimages
+
+        [[ -f "$app_path" ]] || continue
+
+        if [[ -n "$repo" ]]; then
+            source_options=(GithubUpdater "repo=$repo" "repo_filename=$pattern" allow_prereleases=false)
+        else
+            source_options=(StaticFileUpdater "url=$url")
+        fi
+        if gearlever --set-update-source "$app_path" --manager "${source_options[@]}"; then
+            echo "Update source configured for $name."
+        else
+            echo "Failed to set the update source for $name"
+        fi
+    done 3< /usr/share/kohega/appimages
 
     echo "AppImages installation and update source configuration complete."
     echo "Restart Gear Lever GUI to see the changes."
@@ -87,6 +91,7 @@ fix-bt:
     sudo rfkill unblock all
     sudo rmmod btusb
     sudo modprobe btusb
+    sudo systemctl restart bluetooth
     echo "Bluetooth fix complete."
 
 # Restart Webcam to fix issues
@@ -100,7 +105,7 @@ fix-webcam:
     sudo modprobe uvcvideo
     echo "Webcam fix complete."
 
-# Clean up old packages and container images
+# Clean up old packages, container images, caches and logs
 clean:
     #!/usr/bin/env bash
     # Pas de -e : une commande en échec ne doit pas bloquer les suivantes
@@ -118,6 +123,18 @@ clean:
         nix-collect-garbage -d
         sudo -i nix-collect-garbage -d
     fi
+
+    echo "Cleaning user cache..."
+    if [[ -d "$HOME/.cache" ]]; then
+        find "$HOME/.cache/" -xdev -mindepth 1 -delete 2> /dev/null || true
+    fi
+
+    echo "Cleaning system logs older than 2 weeks..."
+    sudo journalctl --vacuum-time=2weeks
+
+    echo "Dropping RAM cache..."
+    sync
+    echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
 
 # Enable AMD GPU overclocking capability. This can then be changed in for example LACT.
 enable-amdgpu-oc:
@@ -197,6 +214,7 @@ install-spotx:
     bash <(curl -fsSL https://spotx-official.github.io/run.sh)
 
 install-discord-rpc:
+    rm -rf /tmp/discord-rpc
     git clone https://github.com/Arcitec/discord-flatpak-rpc-bridge.git /tmp/discord-rpc
     cd /tmp/discord-rpc && chmod +x install.sh && ./install.sh
 
@@ -204,7 +222,7 @@ setup-sudoers:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/screenprofilercmd, /usr/bin/screenprofilerback, /usr/bin/screenprofilerswap, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
+    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
 
     sudo chmod 440 /etc/sudoers.d/"$USER"
     sudo visudo -cf /etc/sudoers.d/"$USER"
@@ -218,16 +236,34 @@ setup-ssh:
 
     [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || { echo "Invalid SSH port"; exit 1; }
 
-    if grep -qE '^[#[:space:]]*Port[[:space:]]+' /etc/ssh/sshd_config; then
-        sudo sed -i -E "s/^[#[:space:]]*Port[[:space:]].*/Port $SSH_PORT/" /etc/ssh/sshd_config
-    else
-        echo "Port $SSH_PORT" | sudo tee -a /etc/ssh/sshd_config >/dev/null
-    fi
-
     sudo semanage port -a -t ssh_port_t -p tcp "$SSH_PORT" 2>/dev/null || \
         sudo semanage port -m -t ssh_port_t -p tcp "$SSH_PORT"
 
-    sudo sshd -t
+    CONFIG=/etc/ssh/sshd_config
+    DROPIN=/etc/ssh/sshd_config.d/30-custom-port.conf
+    BACKUP=$(mktemp -d)
+    sudo cp -a "$CONFIG" "$BACKUP/sshd_config"
+    if sudo test -f "$DROPIN"; then sudo cp -a "$DROPIN" "$BACKUP/dropin"; fi
+
+    # Les lignes Port actives s'ajouteraient à celle du drop-in
+    sudo sed -i -E 's/^[[:space:]]*Port[[:space:]]/#&/' "$CONFIG"
+    echo "Port $SSH_PORT" | sudo tee "$DROPIN" > /dev/null
+
+    if ! sudo sshd -t; then
+        echo "Invalid SSH configuration, restoring the previous one"
+        sudo cp -a "$BACKUP/sshd_config" "$CONFIG"
+        if sudo test -f "$BACKUP/dropin"; then
+            sudo cp -a "$BACKUP/dropin" "$DROPIN"
+        else
+            sudo rm -f "$DROPIN"
+        fi
+        sudo rm -rf "$BACKUP"
+        exit 1
+    fi
+    sudo rm -rf "$BACKUP"
+
+    sudo firewall-cmd --permanent --add-port="$SSH_PORT/tcp"
+    sudo firewall-cmd --reload
     sudo systemctl restart sshd
 
 # Restore main PC
@@ -235,7 +271,7 @@ restore-khg: install-system-flatpaks
     #!/usr/bin/env bash
     set -euo pipefail
     command -v chezmoi >/dev/null || brew install chezmoi
-    gh auth login
+    gh auth status > /dev/null 2>&1 || gh auth login
 
     chezmoi init --apply kohega/dotfiles
 
@@ -246,20 +282,30 @@ restore-khg: install-system-flatpaks
     sudo timedatectl set-local-rtc '0'
     sudo systemctl disable NetworkManager-wait-online.service
     systemctl disable --now --user ntfs-nag.service
-    sudo systemctl enable --now sshd lactd smb
+    sudo systemctl enable --now lactd smb
     systemctl --user enable --now ydotoold.service
     systemctl mask --now --user ntfs-nag.service
 
 
     echo "" | sudo tee /etc/systemd/zram-generator.conf
-    echo "unShaderBackgroundProcessingThreads 10" >> ~/.steam/steam/steam_dev.cfg
-    echo "@nClientDownloadEnableHTTP2PlatformLinux 0" >> ~/.steam/steam/steam_dev.cfg
+    for line in "unShaderBackgroundProcessingThreads 10" "@nClientDownloadEnableHTTP2PlatformLinux 0"; do
+        grep -qxF -- "$line" ~/.steam/steam/steam_dev.cfg 2> /dev/null || echo "$line" >> ~/.steam/steam/steam_dev.cfg
+    done
 
-    sudo firewall-cmd --change-interface=enp34s0 --zone=home --permanent
+    interface=$(LC_ALL=C nmcli -t -f DEVICE,TYPE,STATE device | awk -F: '$2 == "ethernet" && $3 ~ /^connected/ { print $1; exit }')
+    if [[ -n "$interface" ]]; then
+        sudo firewall-cmd --change-interface="$interface" --zone=home --permanent
+    else
+        echo "No connected Ethernet interface, firewall zone not assigned"
+    fi
     sudo firewall-cmd --set-default-zone=home
     sudo firewall-cmd --permanent --add-port={29997,47984,47989,47990,48010}/tcp --add-port={47998,47999,48000,48002,48010}/udp
     sudo firewall-cmd --permanent --add-service={ssh,samba,samba-client,syncthing,syncthing-gui,syncthing-relay,zerotier,spotify-sync,steam-lan-transfer,steam-streaming}
     sudo firewall-cmd --reload
+
+    # Après le choix de la zone par défaut ; sshd ne démarre qu'avec le bon port
+    just setup-ssh
+    sudo systemctl enable sshd
 
     mkdir -p "$HOME/.var/app/tv.kodi.Kodi"
     ln -sfn "$HOME/.kodi" "$HOME/.var/app/tv.kodi.Kodi/data"
@@ -270,9 +316,7 @@ restore-khg: install-system-flatpaks
 
     just install-discord-rpc
     just install-spotx
-    just wol
     just setup-fstab
-    just setup-ssh
     just setup-sudoers
 
     sudo systemctl daemon-reload

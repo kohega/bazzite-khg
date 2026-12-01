@@ -1,106 +1,121 @@
 # Bazzite - KHG's ver.
 
-# Purpose
+## Purpose
 
-This repository is my own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/). This project started as a personal image for my HTPC, running the desktop variant because I use [flex-launcher](https://github.com/complexlogic/flex-launcher) as a home launcher.
-Now running on all my PCs except Steam Deck.
+My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/) (`bazzite:stable`). It started as a personal image for my HTPC, running the desktop variant because I use [flex-launcher](https://github.com/complexlogic/flex-launcher) as a home launcher. It now runs on all my PCs except the Steam Deck.
 
-# What's added
+## System changes
 
-## Root folder mountpoints
-- /data
-- /videos
-- /games
-
-## Tools
-- [Screenprofilerswap/Screenprofilerback](https://github.com/kohega/screenprofilerswap)
-- EDID file support up to 4K120 HDR10+/DV for Sunshine dumped from my TV.
+- Mount points `/data`, `/videos` and `/games`
+- Services enabled: Podman socket, Syncthing, ZeroTier, LACT, Samba, TuneD and automatic updates (uupd)
+- Wake-on-LAN on `enp*s0` network interfaces
+- udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
+- EDID file for a virtual display for Sunshine, dumped from my TV, up to 4K120 HDR10+/DV:
     - 1280x720@120
     - 1280x800@60/120
     - 1920x1080@60/120/240
     - 1920x1200@60/90/120
     - 2340x1600@60 (iPad 10th)
-    - 2442x1290@120 (iPhone 14 Pro Max - Safe Area)
+    - 2442x1290@120 (iPhone 14 Pro Max, safe area)
     - 2560x1440@120
     - 2560x1600@120
     - 2800x1800@120
     - 3840x2160@120
-  
+
+## Scripts
+
+The screen profile scripts ([screenprofilerswap](https://github.com/kohega/screenprofilerswap)) are tailored to my hardware. The image ships `screenprofilercmd`, a modified version of [screenprofiler](https://github.com/Kakiharu/screenprofiler) (GPL-3.0); profiles are stored in `~/.local/programs/screenprofiler`.
+
+| Command | Action |
+|---|---|
+| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution from logs and set the MangoHud FPS limit |
+| `screenprofilertv` | Switch to the TV profile and HDMI audio, then open Steam Big Picture |
+| `screenprofilerback` | Restore the native profile and FPS limit |
+| `gamingctl start\|stop` | Switch to my TV couch gaming mode |
+| `hdr-on <command>` | Wrapper with Proton Wayland and HDR enabled |
+| `boot-windows` | Reboot once into Windows |
+| `pwrate` | Change the PipeWire sample rate |
+| `padctl-update` | Build and install [padctl](https://github.com/BANANASJIM/padctl) for the controller |
+
 ## Theme
+- [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
 
-[Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
-
-## Layered
-
-### Productivity and Utilities
-| Application  | Description                                                      |
-|--------------|------------------------------------------------------------------|
-| BleachBit    | System cleaner to free space and protect privacy.                |
-| Lact         | Tool to manage keyboard shortcuts on Linux.                      |
-| merkuro      | Calendar application for KDE.                                   |
-| NAPS2                     | Tool for scanning documents.                                     |
-| epson-inkjet-printer-escpr| Printer driver for Epson inkjet printers.                        |
-| Citrix           |  Access virtual applications and desktops .                   |
-
-### Internet and Network
-| Application       | Description                                                      |
-|-------------------|------------------------------------------------------------------|
-| Discord           | Voice and text messaging app for communities.                   |
-| FileZilla         | FTP, FTPS, and SFTP client for file transfers.                  |
-| Firefox           | Open-source web browser.                                         |
-| Thunderbird       | Open-source e-mail client.                                         |
-| qBittorrent       | Open-source BitTorrent client.                                  |
-| Syncthing         | Decentralized file synchronization tool.                        |
-| Eddie-UI          | AirVPN client.                                                  |
-| zerotier-one      | Tool for creating virtual networks.                             |
-
-### Multimedia
-| Application               | Description                                                      |
-|----------------------------|------------------------------------------------------------------|
-| Audacity                   | Open-source audio editor.                                        |
-| Heroic Games Launcher (bin)| Game launcher for Epic Games and GOG on Linux.                   |
-| Kodi                       | Media center for organizing and playing movies, music, etc.     |
-| kodi-inputstream-adaptive  | Kodi plugin for adaptive streaming playback.                    |
-| Flex-Launcher              | 10-foot HTPC application launcher.                    |
-
-### Development and Libraries
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | gh                        | Command-line tool to interact with GitHub.                       |
- | inih                      | Library for parsing INI files.                                  |
- | SDL2_ttf                  | Library for rendering TrueType fonts with SDL2.                 |
- | SDL2_image                | Library for loading images (PNG, JPEG, etc.) with SDL2.         |
- | python-elevate            | Python library for elevating privileges.                        |
- | python-keyboard           | Python library for keyboard control.                            |
- | python-pyv4l2             | Python bindings for Video4Linux2.                                |
- | opencv                    | Open-source computer vision library.                            |
- | opencv-devel              | Development files for OpenCV.                                   |
- | v4l-utils                 | Video4Linux utilities.                                           |
+## Installed on top of Bazzite
 
 
-### Virtualization and System Administration
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | virt-manager              | Graphical interface for managing virtual machines (KVM/QEMU).   |
- | gamemode                  | Tool to optimize system performance for games.                  |
+### Productivity and utilities
+| Application | Description |
+|---|---|
+| BleachBit | System cleaner that frees space and protects privacy |
+| NAPS2 | Document scanning |
+| Merkuro (with Akonadi and KDE PIM) | Calendar for KDE |
+| Citrix Workspace | Access to virtual applications and desktops |
+| Canon and Epson drivers | Canon IJ (cnijfilter2) and Epson ESC/P-R printer drivers |
+| Microsoft core fonts | msttcore fonts |
 
-### System and Terminal Tools
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | aria2c                    | Command-line tool for downloading files (HTTP, FTP, etc.).      |
- | scrcpy                    | Tool to control an Android device from a PC.                    |
- | gaze                     | Tool for facial recognition. Windows Hello alternative            |
- | msttcore-fonts-installer  | Microsoft core fonts installer.                                  |
+### Internet and network
+| Application | Description |
+|---|---|
+| Firefox | Web browser |
+| Thunderbird | E-mail client |
+| Discord | Voice and text chat |
+| FileZilla | FTP, FTPS and SFTP client |
+| qBittorrent | BitTorrent client |
+| aria2 | Command-line downloader |
+| Syncthing | File synchronization |
+| ZeroTier | Virtual networks |
+| Eddie | AirVPN client |
 
-### KDE Applications
- | Application               | Description                                                      |
- |---------------------------|------------------------------------------------------------------|
- | kcalc                     | Scientific calculator for KDE.                                  |
- | konsole                   | Terminal emulator for KDE.                                      |
- | kate                      | Advanced text editor for KDE.                                    |
- | krename                   | Batch file renaming tool.                                        |
- | okular                    | Universal document viewer (PDF, EPUB, images, etc.).            |
- | gwenview                  | Image viewer for KDE.                                            |
- | ark                       | Archiving tool for KDE.                                          |
- | kget                      | Download manager for KDE.                                        |
- | kvantum                   | Tool for customizing Qt application styles.                     
+### Gaming, streaming and multimedia
+| Application | Description |
+|---|---|
+| Heroic Games Launcher | Epic Games, GOG and Amazon games |
+| Faugus Launcher | Launcher for Windows games with Proton |
+| Sunshine (beta) | Game streaming host for Moonlight |
+| LACT | GPU control: clocks, power limit and fan curves |
+| Kodi (with inputstream.adaptive) | Media center |
+| Haruna | Video player |
+| Audacity | Audio editor |
+| LSP plugins | Audio effect plugins (LV2) |
+| Flex Launcher | 10-foot home screen for the HTPC |
+| OmniRCM | Nintendo Switch payload injector |
+| scrcpy | Control an Android device from the PC |
+
+### KDE applications
+| Application | Description |
+|---|---|
+| Konsole | Terminal |
+| KCalc | Calculator |
+| KRename | Batch file renaming |
+| Okular | Document viewer |
+| Gwenview | Image viewer |
+| Kvantum | Qt theme engine |
+
+### System and development
+| Application | Description |
+|---|---|
+| virt-manager | Virtual machines (KVM/QEMU) |
+| gh | GitHub command line |
+| ydotool | Keyboard and mouse automation |
+| Gaze | Face authentication, an alternative to Windows Hello |
+
+## ujust recipes
+
+Run them with `ujust <recipe>`.
+
+| Recipe | Action |
+|---|---|
+| `restore-khg` | Restore the main PC (dotfiles, services, firewall, setup recipes) |
+| `install-system-flatpaks` | Install the [Flatpak list](system_files/usr/share/kohega/flatpaks) |
+| `install-appimages` | Install the [AppImage list](system_files/usr/share/kohega/appimages) through Gear Lever |
+| `virtual-display` | Add a virtual display from the EDID file |
+| `enable-amdgpu-oc` | Enable AMD GPU overclocking |
+| `install-spotx` | Patch the Spotify Flatpak with SpotX |
+| `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
+| `fix-bt` | Restart the Bluetooth driver and service |
+| `fix-webcam` | Restart the webcam driver |
+| `clean` | Remove unused images, Flatpaks and old deployments, empty `~/.cache`, trim system logs and drop the RAM cache |
+
+## Samba
+
+`/data`, `/videos` and `/games` are shared with administrators (the `wheel` group). Set a Samba password once with `sudo smbpasswd -a $USER`.
