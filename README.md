@@ -24,7 +24,7 @@ My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzit
 
 ## Scripts
 
-The screen profile scripts need [screenprofiler](https://github.com/kohega/screenprofilerswap) in `~/.local/bin`, and are tailored to my hardware.
+The screen profile scripts ([screenprofilerswap](https://github.com/kohega/screenprofilerswap)) are tailored to my hardware. The image ships `screenprofilercmd`, a modified version of [screenprofiler](https://github.com/Kakiharu/screenprofiler) (GPL-3.0); profiles are stored in `~/.local/programs/screenprofiler`.
 
 | Command | Action |
 |---|---|

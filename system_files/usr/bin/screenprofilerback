@@ -7,6 +7,6 @@ echo "MangoHud : fps_limit=165,120,0"
 echo
 echo "Chargement du profil : Native"
 
-$HOME/.local/bin/screenprofilercmd load native
+/usr/bin/screenprofilercmd load native
 
 exit $?

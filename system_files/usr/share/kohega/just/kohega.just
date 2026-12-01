@@ -222,7 +222,7 @@ setup-sudoers:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/screenprofilercmd, /usr/bin/screenprofilerback, /usr/bin/screenprofilerswap, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
+    echo "$USER ALL=(ALL) NOPASSWD: /usr/sbin/shutdown, /usr/sbin/reboot, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/"$USER" >/dev/null
 
     sudo chmod 440 /etc/sudoers.d/"$USER"
     sudo visudo -cf /etc/sudoers.d/"$USER"

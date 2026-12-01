@@ -5,7 +5,7 @@
 # ============================================================
 
 SUNSHINE_LOG="$HOME/.config/sunshine/sunshine.log"
-SCREENPROFILERCMD="$HOME/.local/bin/screenprofilercmd"
+SCREENPROFILERCMD="/usr/bin/screenprofilercmd"
 
 # ============================================================
 # Résolution
