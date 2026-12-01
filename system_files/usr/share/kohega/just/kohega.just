@@ -202,6 +202,17 @@ setup-fstab:
     sudo systemctl daemon-reload
     sudo mount /data || echo "Montage de /data impossible"
     sudo mount /videos || echo "Montage de /videos impossible"
+
+    # Samba est confiné par SELinux : les dossiers partagés doivent porter l'étiquette samba_share_t
+    share_context='/(data|videos|games)(/.*)?'
+    sudo semanage fcontext -a -t samba_share_t "$share_context" 2> /dev/null ||
+        sudo semanage fcontext -m -t samba_share_t "$share_context"
+    for d in /data /videos /games; do
+        # Un dossier non monté fait partie de l'image, en lecture seule
+        if mountpoint -q "$d"; then
+            sudo restorecon -R "$d"
+        fi
+    done
     echo "Fstab à jour."
 
 install-spotx:
