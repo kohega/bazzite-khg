@@ -1,14 +1,22 @@
-#!/bin/sh
+#!/usr/bin/bash
+set -euo pipefail
 
 url=https://www.citrix.com/downloads/workspace-app/legacy-workspace-app-for-linux/workspace-app-for-linux-250810.html
 
-#pkgver=24.5.0.76
-#_dl_urls="$(curl -sL "$url" | grep -E "rhel-$pkgver.*\.rpm\?__gda__.*")"
+_page="$(curl -fsSL --retry 3 "$url")"
+_path="$(sed -En 's|^.*rel="(//[^"]*-rhel-[^"]*\.x86_64\.rpm\?__gda__[^"]*)".*$|\1|p' <<< "$_page" | sed -n '1p')"
 
-_dl_urls="$(curl -sL "$url" | grep -E "\-rhel-.*\.rpm\?__gda__.*")"
-_source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//.+.x86_64.rpm[^"]*)".*$|\1|p' )"
-_rpmFile=$(echo "$_source64" | cut -d'?' -f 1 | rev | cut -d'/' -f 1 | rev)
+if [ -z "$_path" ]; then
+    echo "Citrix RPM link not found on $url" >&2
+    exit 1
+fi
 
-[ -f "$_rpmFile" ] || curl "$_source64" -o $_rpmFile
+_source64="https:${_path}"
+_rpmFile="$(basename "${_source64%%\?*}")"
 
-echo "Downloaded: $_rpmFile" into: `pwd`
+[ -f "$_rpmFile" ] || curl -fsSL --retry 3 "$_source64" -o "$_rpmFile"
+
+# Fail if the download is not a readable RPM
+rpm -qp --nosignature "$_rpmFile" > /dev/null
+
+echo "Downloaded: $_rpmFile into: $(pwd)"

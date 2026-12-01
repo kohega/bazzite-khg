@@ -9,10 +9,34 @@ log() {
 }
 
 log "Installing RPM packages"
+# /usr/local links to /var/usrlocal, which the Canon RPM needs to exist
+mkdir -p /var/usrlocal
 for rpm_file in ctx/rpm/*.rpm; do
     if [ -f "$rpm_file" ]; then
         dnf5 install -y "$rpm_file"
     fi
+done
+# The Canon RPM has no digest, which dnf5 rejects. Its dependencies are in the base image
+rpm -i --nodigest --nosignature /ctx/rpm/nodigest/cnijfilter2-5.40-1.x86_64.rpm
+
+log "Installing Eddie (AirVPN)"
+# No Fedora repository (https://airvpn.org/linux/eddie/): fetch the latest stable release
+EDDIE_URL="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/AirVPN/Eddie/releases/latest)"
+EDDIE_VERSION="${EDDIE_URL##*/}"
+EDDIE_RPM="eddie-ui_${EDDIE_VERSION}_linux_x64_fedora.rpm"
+curl -fsSL --retry 3 -o "/tmp/${EDDIE_RPM}" \
+    "https://eddie.website/repository/eddie/${EDDIE_VERSION}/${EDDIE_RPM}"
+dnf5 install -y "/tmp/${EDDIE_RPM}"
+rm -f "/tmp/${EDDIE_RPM}"
+
+log "Moving Canon files out of /usr/local"
+# cleanup.sh wipes /usr/local; tmpfiles.d/canon-usrlocal.conf links these back at boot
+mkdir -p /usr/libexec/canon /usr/share/canon/usrlocal
+mv /usr/local/bin/{cnijlgmon3,tocanonij,tocnpwg} /usr/libexec/canon/
+mv /usr/local/share/{cmdtocanonij2,cnijlgmon3} /usr/share/canon/usrlocal/
+for lang in de fr ja zh; do
+    install -D -m 0644 "/usr/local/share/locale/$lang/LC_MESSAGES/cnijlgmon3.mo" \
+        "/usr/share/canon/usrlocal/locale/$lang/LC_MESSAGES/cnijlgmon3.mo"
 done
 
 log "Enabling COPR and repos"
@@ -29,22 +53,29 @@ for repo in "${COPR_REPOS[@]}"; do
     dnf5 -y copr enable "$repo"
 done
 
+# YACR is only used for NAPS2 and for a newer BleachBit than Fedora ships
+dnf5 -y config-manager setopt "copr:copr.fedorainfracloud.org:zliced13:YACR.includepkgs=naps2,bleachbit"
+
 dnf5 -y install \
         https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
-        https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm && \
-dnf5 -y config-manager setopt "*rpmfusion*".priority=5 "*rpmfusion*".exclude="mesa-*" "*rpmfusion*".enabled=0 && \
+        https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm
+dnf5 -y config-manager setopt "*rpmfusion*".priority=5 "*rpmfusion*".exclude="mesa-*" "*rpmfusion*".enabled=0
 
-# ZeroTier repo
-# Add ZeroTier GPG key
-curl -s https://raw.githubusercontent.com/zerotier/ZeroTierOne/master/doc/contact%40zerotier.com.gpg | tee /etc/pki/rpm-gpg/RPM-GPG-KEY-zerotier
-# Add ZeroTier repository
-cat << 'EOF' | tee /etc/yum.repos.d/zerotier.repo
+# ZeroTier repo, same trust settings as the official installer (https://install.zerotier.com),
+# which itself does not recognise Bazzite
+ZT_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-zerotier
+curl -fsSL -o "$ZT_KEY" 'https://raw.githubusercontent.com/zerotier/ZeroTierOne/main/doc/contact%40zerotier.com.gpg'
+rpm --import "$ZT_KEY"
+cat << 'EOT' | tee /etc/yum.repos.d/zerotier.repo
 [zerotier]
 name=ZeroTier, Inc. RPM Release Repository
-baseurl=http://download.zerotier.com/redhat/fc/42
+baseurl=https://download.zerotier.com/redhat/fc/$releasever
 enabled=1
-gpgcheck=0
-EOF
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-zerotier
+# Take precedence over the zerotier-one build in RPM Fusion (priority 5)
+priority=4
+EOT
 
 # Gaze (facial-auth)
 rpm --import https://packages.gundulabs.com/keys/gundulabs-repo.asc
@@ -97,13 +128,22 @@ LAYERED_PACKAGES=(
     zerotier-one
     gaze
     gaze-gui
+    ydotool
+    kvantum
 )
-dnf5 install --setopt=install_weak_deps=False --allowerasing --skip-unavailable --enable-repo="*rpmfusion*" -y "${LAYERED_PACKAGES[@]}"
+dnf5 install --setopt=install_weak_deps=False --allowerasing --enable-repo="*rpmfusion*" -y "${LAYERED_PACKAGES[@]}"
 
 log "Installing Citrix"
 /ctx/download-icaclient.sh
 rpm -i --nodeps --nosignature ICAClient-rhel-*.rpm
 rm -f ICAClient-rhel-*.rpm
+
+log "Installing OmniRCM"
+# Too large for git: fetch the latest release
+curl -fsSL --retry 3 -o /tmp/OmniRCM \
+    https://github.com/DefenderOfHyrule/OmniRCM/releases/latest/download/OmniRCM-linux-x64
+install -m 0755 /tmp/OmniRCM /usr/bin/OmniRCM
+rm -f /tmp/OmniRCM
 
 log "Installing Microsoft fonts"    
 rpm -i --nodigest --nodeps --nosignature https://downloads.sourceforge.net/project/mscorefonts2/rpms/msttcore-fonts-installer-2.6-1.noarch.rpm
@@ -112,5 +152,4 @@ log "Disable COPR repos as we do not need it anymore"
 for repo in "${COPR_REPOS[@]}"; do
     dnf5 -y copr disable "$repo"
 done
-rm /etc/yum.repos.d/zerotier.repo -f
 rm -f /etc/yum.repos.d/zerotier.repo /etc/yum.repos.d/gundulabs.repo

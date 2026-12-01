@@ -1,15 +1,7 @@
 [Unit]
-Description=Starts ydotoold Daemon
-
+Description=ydotool user daemon
 [Service]
-Type=simple
+ExecStart=/usr/bin/ydotoold --socket-perm=0660
 Restart=always
-RestartSec=3
-ExecStartPre=/bin/sleep 2
-ExecStart=/usr/bin/ydotoold
-ExecReload=/usr/bin/kill -HUP $MAINPID
-KillMode=process
-TimeoutSec=180
-
 [Install]
-WantedBy=basic.target
+WantedBy=default.target

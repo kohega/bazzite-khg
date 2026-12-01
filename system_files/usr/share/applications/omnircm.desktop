@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OmniRCM
+Comment=Nintendo Switch payload injector
+Exec=/usr/bin/OmniRCM
+Icon=omnircm
+Terminal=false
+Categories=Utility;

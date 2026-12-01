@@ -190,7 +190,7 @@ setup-fstab:
 install-spotx:
     #!/usr/bin/env bash
     set -euo pipefail
-    
+
     flatpak run com.spotify.Client &
     sleep 5
     flatpak kill com.spotify.Client || true
@@ -236,9 +236,9 @@ restore-khg: install-system-flatpaks
     set -euo pipefail
     command -v chezmoi >/dev/null || brew install chezmoi
     gh auth login
-    
+
     chezmoi init --apply kohega/dotfiles
-    
+
     sudo loginctl enable-linger kohega
     sudo usermod -aG kvm,libvirt kohega
     sudo setsebool -P container_use_dri_devices 1
@@ -249,12 +249,12 @@ restore-khg: install-system-flatpaks
     sudo systemctl enable --now sshd lactd smb
     systemctl --user enable --now ydotoold.service
     systemctl mask --now --user ntfs-nag.service
-    
+
 
     echo "" | sudo tee /etc/systemd/zram-generator.conf
     echo "unShaderBackgroundProcessingThreads 10" >> ~/.steam/steam/steam_dev.cfg
     echo "@nClientDownloadEnableHTTP2PlatformLinux 0" >> ~/.steam/steam/steam_dev.cfg
-    
+
     sudo firewall-cmd --change-interface=enp34s0 --zone=home --permanent
     sudo firewall-cmd --set-default-zone=home
     sudo firewall-cmd --permanent --add-port={29997,47984,47989,47990,48010}/tcp --add-port={47998,47999,48000,48002,48010}/udp
