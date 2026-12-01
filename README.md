@@ -118,4 +118,4 @@ Run them with `ujust <recipe>`.
 
 ## Samba
 
-`/data`, `/videos` and `/games` are shared with the `kohega` user only. Set its password once with `sudo smbpasswd -a kohega`.
+`/data`, `/videos` and `/games` are shared with administrators (the `wheel` group). Set a Samba password once with `sudo smbpasswd -a $USER`.
