@@ -218,6 +218,10 @@ install-discord-rpc:
     git clone https://github.com/Arcitec/discord-flatpak-rpc-bridge.git /tmp/discord-rpc
     cd /tmp/discord-rpc && chmod +x install.sh && ./install.sh
 
+[positional-arguments]
+dofus-manager *args:
+    /usr/bin/dofus-manager "$@"
+
 setup-sudoers:
     #!/usr/bin/env bash
     set -euo pipefail
