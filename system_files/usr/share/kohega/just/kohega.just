@@ -200,8 +200,9 @@ setup-fstab:
     done
 
     sudo systemctl daemon-reload
-    sudo mount /data || echo "Montage de /data impossible"
-    sudo mount /videos || echo "Montage de /videos impossible"
+    # Un disque déjà monté le serait une seconde fois, par-dessus le premier
+    mountpoint -q /data || sudo mount /data || echo "Montage de /data impossible"
+    mountpoint -q /videos || sudo mount /videos || echo "Montage de /videos impossible"
 
     # Samba est confiné par SELinux : les dossiers partagés doivent porter l'étiquette samba_share_t
     share_context='/(data|videos|games)(/.*)?'
