@@ -39,6 +39,8 @@ The screen profile scripts in [`system_files/usr/bin`](system_files/usr/bin) are
 | `padctl-update` | Build and install [padctl](https://github.com/BANANASJIM/padctl) for the controller |
 | `playtime-sync [--dry-run]` | Merge the [Decky PlayTime](https://github.com/0u73r-h34v3n/SDH-PlayTime) sessions of my devices through Syncthing |
 
+The **Retour bureau** application runs `gamingctl stop`: add it to Steam as a non-Steam game to leave TV mode with the controller.
+
 ### PlayTime sync
 
 The PlayTime data folder `~/homebrew/data/SDH-PlayTime` is shared by Syncthing. Each device exports a copy of its database to `sync/<steam id>/<device>.db` in that folder. Each device writes only its own file, so Syncthing never sees a conflict. The device then imports the sessions of the other devices that it does not have yet. When two sessions of the same game overlap by more than a minute, the game was streamed and counted on both devices: every device keeps the longer one and deletes the other. Manual corrections are copied as they are. If the total of a game does not match the sum of its sessions, as in an old database or a time copied from an old shortcut, the difference becomes a `playtime-sync` correction that is copied too, so every device shows the same times. A session deleted by hand is not deleted on the other devices: they send it back. Game associations (parent/child) are merged as groups: in the Steam library, PlayTime only shows a group's total on its parent, so each device makes its own shortcut (read from `shortcuts.vdf`) the parent of the group. A shortcut of the device also joins the other non-Steam app IDs with exactly the same name and some play time: every reinstall or device creates a new app ID for the same game. File checksums (PlayTime's *Files checksum* option) are merged too, as each device only computes the checksums of its own shortcuts. Removing an association or a checksum is not copied. The local database is backed up to `~/.local/state/playtime-sync/backups` before each import.
@@ -48,8 +50,6 @@ The live databases must stay out of Syncthing, or a copy would overwrite the ses
 The `playtime-sync.timer` user timer runs it every 15 minutes. On a device without this image, such as the Steam Deck, copy `/usr/bin/playtime-sync` there and run `python3 playtime-sync install`.
 
 A non-Steam game has a different app ID on every device: shortcuts with the same name are grouped automatically, and differently named ones can be linked with PlayTime's game association. The *Files checksum* option also groups them in the statistics, but the Steam library then shows the total on one device only (the smallest app ID of the group).
-
-The **Retour bureau** application runs `gamingctl stop`: add it to Steam as a non-Steam game to leave TV mode with the controller.
 
 ## Theme
 - [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)
