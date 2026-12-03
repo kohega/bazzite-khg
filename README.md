@@ -28,10 +28,11 @@ The screen profile scripts in [`system_files/usr/bin`](system_files/usr/bin) are
 
 | Command | Action |
 |---|---|
-| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution from logs and set the MangoHud FPS limit |
-| `screenprofilertv` | Switch to the TV profile and HDMI audio, then open Steam Big Picture |
+| `screenprofilercmd check <name>` | Check whether the screens match a profile; `load` checks the result and retries what did not apply |
+| `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution, with HDR following the Moonlight client, and set the MangoHud FPS limit |
+| `screenprofilertv` | Switch to the TV profile, open Steam Big Picture, then switch to the HDMI audio |
 | `screenprofilerback` | Restore the native profile and FPS limit |
-| `gamingctl start\|stop` | Switch to my TV couch gaming mode |
+| `gamingctl start\|stop\|toggle` | Switch to my TV couch gaming mode and back: `start` also switches the TCL TV to HDMI 1 over ADB once it is on, `stop` also restores the desktop audio output and closes Big Picture. Private log in `~/.local/state/gamingctl/gamingctl.log` |
 | `hdr-on <command>` | Wrapper with Proton Wayland and HDR enabled |
 | `boot-windows` | Reboot once into Windows |
 | `pwrate` | Change the PipeWire sample rate |
@@ -47,6 +48,8 @@ The live databases must stay out of Syncthing, or a copy would overwrite the ses
 The `playtime-sync.timer` user timer runs it every 15 minutes. On a device without this image, such as the Steam Deck, copy `/usr/bin/playtime-sync` there and run `python3 playtime-sync install`.
 
 A non-Steam game has a different app ID on every device: shortcuts with the same name are grouped automatically, and differently named ones can be linked with PlayTime's game association. The *Files checksum* option also groups them in the statistics, but the Steam library then shows the total on one device only (the smallest app ID of the group).
+
+The **Retour bureau** application runs `gamingctl stop`: add it to Steam as a non-Steam game to leave TV mode with the controller.
 
 ## Theme
 - [Monochrome KDE theme](https://gitlab.com/pwyde/monochrome-kde)

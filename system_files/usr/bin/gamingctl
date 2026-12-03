@@ -2,6 +2,67 @@
 set -u
 
 source /usr/libexec/screenprofiler/session.sh
+source /usr/libexec/screenprofiler/tv.sh
+
+usage() {
+    echo "Usage: $0 {start|stop|toggle}"
+    echo
+    echo "  start   Mode TV : écran et son de la TV, Steam Big Picture"
+    echo "  stop    Retour au bureau : écran et son du bureau, Big Picture fermé"
+    echo "  toggle  start ou stop selon le mode actuel"
+}
+
+case "${1:-}" in
+    start|stop|toggle) action="$1" ;;
+    help|-h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+esac
+
+# Lancé depuis Steam (raccourci « Retour bureau ») : pas d'overlay Steam
+# injecté dans les outils appelés
+unset LD_PRELOAD
+
+BAZZITE_STEAM_BIN=/usr/bin/bazzite-steam
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/gamingctl"
+log_file="$state_dir/gamingctl.log"
+# Sortie audio du bureau, enregistrée par start et remise par stop
+desktop_sink_file="$state_dir/desktop_sink"
+last_profile_file="$HOME/.local/programs/screenprofiler/last_profile"
+
+############## Logs ##########################
+
+# Logs privés : dossier et fichier lisibles par toi seul, rien dans le journal
+# système. La sortie reste aussi affichée dans le terminal ou la session SSH.
+(
+    umask 077
+    mkdir -p "$state_dir"
+    touch "$log_file"
+    # On garde les 1000 dernières lignes
+    if (( $(wc -l < "$log_file") > 2000 )); then
+        tail -n 1000 "$log_file" > "$log_file.tmp" && mv -f "$log_file.tmp" "$log_file"
+    fi
+)
+chmod 700 "$state_dir"
+chmod 600 "$log_file"
+
+exec > >(tee >(while IFS= read -r line; do printf '%(%F %T)T %s\n' -1 "$line"; done >> "$log_file")) 2>&1
+
+if [[ -n "${SSH_CONNECTION:-}" ]]; then origin=ssh; else origin=local; fi
+echo "[gamingctl] === $action ($origin) ==="
+trap 'echo "[gamingctl] === fin : code $?, ${SECONDS}s ==="' EXIT
+
+############## Une seule commande à la fois ##
+
+# Un double appui sur le raccourci ne doit pas lancer deux changements d'écran.
+# Les programmes qui restent lancés (Steam) reçoivent 9>&- pour ne pas garder
+# le verrou après la fin du script.
+exec 9> "$state_dir/lock"
+if ! flock -n 9; then
+    echo "[gamingctl] ERROR: une autre commande gamingctl est déjà en cours, abandon"
+    exit 1
+fi
+
+############## Session graphique #############
 
 # Attend que plasmashell soit lancé (utile juste après un réveil WoL à froid,
 # où sshd répond avant que la session graphique soit complètement chargée).
@@ -30,33 +91,93 @@ fi
 # Toujours la session locale, même avec la redirection X11 de SSH
 import_session_env || exit 1
 
-case "${1:-}" in
+############## Son du bureau #################
+
+save_desktop_sink() {
+    # Déjà enregistrée : start lancé deux fois, la sortie actuelle est la TV
+    [[ -s "$desktop_sink_file" ]] && return 0
+
+    local sink
+    if sink=$(pactl get-default-sink 2>/dev/null) && [[ -n "$sink" ]]; then
+        echo "$sink" > "$desktop_sink_file"
+        echo "[gamingctl] Sortie audio du bureau enregistrée : $sink"
+    fi
+}
+
+restore_desktop_sink() {
+    if [[ ! -s "$desktop_sink_file" ]]; then
+        echo "[gamingctl] Aucune sortie audio du bureau enregistrée, son inchangé"
+        return 0
+    fi
+
+    local sink
+    sink=$(<"$desktop_sink_file")
+    rm -f "$desktop_sink_file"
+
+    if ! pactl list short sinks | awk -v s="$sink" '$2 == s { found = 1 } END { exit !found }'; then
+        echo "[gamingctl] WARNING: sortie audio $sink introuvable, son inchangé"
+        return 1
+    fi
+
+    if ! pactl set-default-sink "$sink"; then
+        echo "[gamingctl] WARNING: impossible de remettre la sortie audio $sink"
+        return 1
+    fi
+
+    echo "[gamingctl] Sortie audio remise : $sink"
+}
+
+############## Actions #######################
+
+if [[ "$action" == toggle ]]; then
+    if [[ "$(head -n 1 "$last_profile_file" 2>/dev/null)" == tv ]]; then
+        action=stop
+    else
+        action=start
+    fi
+    echo "[gamingctl] toggle : $action"
+fi
+
+case "$action" in
 
     start)
         echo "[gamingctl] Starting TV gaming mode..."
 
-        if ! screenprofilertv; then
+        save_desktop_sink
+
+        # TV en parallèle : son réveil peut prendre plusieurs secondes, et
+        # un échec ne fait qu'un avertissement (allumage à la télécommande)
+        tv_switch_to_pc &
+        tv_pid=$!
+
+        if ! screenprofilertv 9>&-; then
+            wait "$tv_pid"
             echo "[gamingctl] ERROR: unable to start TV mode"
             exit 1
         fi
 
+        wait "$tv_pid"
         echo "[gamingctl] TV gaming mode started"
         ;;
 
     stop)
         echo "[gamingctl] Restoring desktop..."
 
-        if ! screenprofilerback; then
+        # Écran d'abord : en cas d'échec, Big Picture reste ouvert sur la TV
+        # pour pouvoir réessayer à la manette
+        if ! screenprofilerback 9>&-; then
             echo "[gamingctl] ERROR: unable to restore desktop"
             exit 1
         fi
 
-        echo "[gamingctl] Desktop restored"
-        ;;
+        restore_desktop_sink
 
-    *)
-        echo "Usage: $0 {start|stop}"
-        exit 1
+        if pgrep -u "$USER" -x steam > /dev/null 2>&1; then
+            "$BAZZITE_STEAM_BIN" steam://close/bigpicture < /dev/null > /dev/null 2>&1 9>&- &
+            echo "[gamingctl] Fermeture de Big Picture demandée"
+        fi
+
+        echo "[gamingctl] Desktop restored"
         ;;
 
 esac

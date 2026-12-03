@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Retour bureau
+Comment=Quitte le mode TV : écran et son du bureau, Big Picture fermé
+Exec=/usr/bin/gamingctl stop
+Icon=user-desktop
+Terminal=false
+Categories=Utility;

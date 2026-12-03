@@ -5,15 +5,32 @@ source /usr/libexec/screenprofiler/mangohud.sh
 
 # Sortie HDMI de la TV : l'adresse PCI peut changer, pas la fin du nom
 TV_SINK_SUFFIX="hdmi-surround71-extra3"
+BAZZITE_STEAM_BIN=/usr/bin/bazzite-steam
 
 # Affichage et son de la session locale, même lancé par SSH
 import_session_env || exit 1
 
-# Profil chargé deux fois : seul le résultat du second essai compte
-/usr/bin/screenprofilercmd load tv 0
-if ! /usr/bin/screenprofilercmd load tv 0; then
+# load_profile.sh vérifie le résultat et réessaie lui-même ce qui manque
+if ! /usr/bin/screenprofilercmd load tv; then
   echo "[screenprofilertv] ERROR: impossible de charger le profil tv" >&2
   exit 1
+fi
+
+set_fps_limit 120,0 || echo "[screenprofilertv] WARNING: limite FPS non modifiée" >&2
+
+# Steam avant l'audio : c'est l'étape la plus longue, le son se règle pendant
+# ce temps. PipeWire déplace ensuite le son de Steam vers la nouvelle sortie.
+#
+# Si Steam tourne déjà, on ramène juste Big Picture au premier plan
+# (on saute le +quit/relaunch de bazzite-steam-bpm, qui est là pour
+# contourner un bug de lenteur mais rallonge le délai inutilement ici)
+if pgrep -u "$USER" -x steam > /dev/null 2>&1; then
+  echo "Steam déjà lancé, on ramène Big Picture au premier plan."
+  "${BAZZITE_STEAM_BIN}" steam://open/bigpicture > /dev/null 2>&1 &
+  echo "Big Picture demandé (PID: $!)."
+else
+  /usr/bin/bazzite-steam-bpm > /dev/null 2>&1 &
+  echo "bazzite-steam-bpm launched successfully (PID: $!)."
 fi
 
 # La sortie audio peut mettre quelques secondes à apparaître
@@ -23,31 +40,13 @@ for _ in {1..10}; do
   sleep 1
 done
 
+# Sans le son de la TV, le jeu reste possible : on prévient sans tout arrêter
 if [ -z "$tv_sink" ]; then
-  echo "[screenprofilertv] ERROR: sortie audio TV ($TV_SINK_SUFFIX) introuvable" >&2
-  exit 1
-fi
-
-if ! pactl set-default-sink "$tv_sink"; then
-  echo "[screenprofilertv] ERROR: impossible de sélectionner la sortie audio $tv_sink" >&2
-  exit 1
-fi
-echo "TV HDMI output set."
-
-set_fps_limit 120,0 || echo "[screenprofilertv] WARNING: limite FPS non modifiée" >&2
-
-# Si Steam tourne déjà, on ramène juste Big Picture au premier plan
-# (on saute le +quit/relaunch de bazzite-steam-bpm, qui est là pour
-# contourner un bug de lenteur mais rallonge le délai inutilement ici)
-BAZZITE_STEAM_BIN=/usr/bin/bazzite-steam
-
-if pgrep -u "$USER" -x steam > /dev/null 2>&1; then
-  echo "Steam déjà lancé, on ramène Big Picture au premier plan."
-  "${BAZZITE_STEAM_BIN}" steam://open/bigpicture > /dev/null 2>&1 &
-  echo "Big Picture demandé (PID: $!)."
+  echo "[screenprofilertv] WARNING: sortie audio TV ($TV_SINK_SUFFIX) introuvable, le son reste sur $(pactl get-default-sink)" >&2
+elif ! pactl set-default-sink "$tv_sink"; then
+  echo "[screenprofilertv] WARNING: impossible de sélectionner la sortie audio $tv_sink" >&2
 else
-  /usr/bin/bazzite-steam-bpm > /dev/null 2>&1 &
-  echo "bazzite-steam-bpm launched successfully (PID: $!)."
+  echo "TV HDMI output set."
 fi
 
 exit 0
