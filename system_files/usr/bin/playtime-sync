@@ -1,0 +1,616 @@
+#!/usr/bin/python3
+"""Synchronise les sessions du plugin Decky PlayTime entre plusieurs appareils.
+
+Chaque appareil exporte une copie de sa base dans le sous-dossier sync/ du dossier du
+plugin, partagé par Syncthing, sous un nom qui lui est propre : deux appareils n'écrivent
+jamais le même fichier. Ensuite il importe dans sa base locale les sessions des autres
+appareils qu'il n'a pas encore.
+
+    ~/homebrew/data/SDH-PlayTime/sync/<id Steam>/<appareil>.db
+
+Syncthing ne doit pas copier les bases utilisées par le plugin : une copie écraserait les
+sessions de l'appareil qui la reçoit. Le script ajoute donc au .stignore du dossier du
+plugin les lignes qui les excluent. Le .stignore n'est pas synchronisé : chaque appareil
+qui partage ce dossier doit lancer le script, ou recevoir ces lignes à la main.
+
+Une session déjà présente (même jeu, même début, même durée) est ignorée. Quand deux sessions du même
+jeu se chevauchent, c'est un jeu streamé, compté par le PC qui le fait tourner et par
+l'appareil qui le reçoit : chaque appareil garde la plus longue et supprime l'autre.
+Les corrections manuelles passent telles quelles. Si le total d'un jeu ne vaut pas la
+somme de ses sessions (vieille base, temps recopié d'un ancien raccourci), l'écart devient
+une correction « playtime-sync », transmise elle aussi : tous les appareils affichent les
+mêmes temps.
+
+Seules les nouvelles sessions passent d'un appareil à l'autre : une suppression faite à la
+main sur un appareil n'est pas reportée, l'autre appareil renverra même la session.
+
+Autre dossier d'échange : variable PLAYTIME_SYNC_DIR (le .stignore n'est alors pas modifié).
+
+    playtime-sync              exporte puis importe
+    playtime-sync --dry-run    affiche ce qui serait importé, sans rien écrire
+    playtime-sync install      installe le script et son timer dans le dossier personnel
+                               (pour un appareil qui n'a pas cette image, comme le Deck)
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+from pathlib import Path
+
+HOME = Path.home()
+PLAYTIME_DATA = HOME / "homebrew/data/SDH-PlayTime"
+PLAYTIME_USERS = PLAYTIME_DATA / "users"
+SYNC_DIR = Path(os.environ.get("PLAYTIME_SYNC_DIR", PLAYTIME_DATA / "sync"))
+# Bases du plugin (l'ancienne à la racine, une par compte Steam dans users/) et fichiers
+# temporaires de l'export : seules les copies de sync/ passent par Syncthing
+STIGNORE_LINES = [
+    "// playtime-sync : les bases du plugin ne passent pas par Syncthing, seulement sync/",
+    "/storage.db*",
+    "/users",
+    "/sync/**/.*.tmp",
+]
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "playtime-sync"
+BACKUPS_KEPT = 5
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def device_name() -> str:
+    """Nom du fichier de cet appareil : le nom de machine peut être le même partout
+    (« bazzite »), le début du machine-id le rend unique. PLAYTIME_SYNC_NAME le remplace."""
+    if os.environ.get("PLAYTIME_SYNC_NAME"):
+        return os.environ["PLAYTIME_SYNC_NAME"]
+    host = socket.gethostname().split(".")[0] or "appareil"
+    try:
+        machine_id = Path("/etc/machine-id").read_text().strip()
+    except OSError:
+        machine_id = host
+    return f"{host}-{hashlib.sha256(machine_id.encode()).hexdigest()[:6]}"
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    # Délai long : le plugin peut écrire au même moment
+    return sqlite3.connect(path, timeout=30, isolation_level=None)
+
+
+def open_read_only(path: Path) -> sqlite3.Connection:
+    # immutable : SQLite ne crée ni -wal ni -shm à côté d'un fichier du dossier partagé
+    uri = f"file:{urllib.parse.quote(str(path))}?mode=ro&immutable=1"
+    return sqlite3.connect(uri, uri=True)
+
+
+def fingerprint(conn: sqlite3.Connection) -> list:
+    return list(
+        conn.execute(
+            "SELECT count(*), total(duration), max(rowid),"
+            " (SELECT count(*) FROM game_dict),"
+            " (SELECT group_concat(parent_game_id || '>' || child_game_id) FROM"
+            "  (SELECT * FROM game_association ORDER BY child_game_id)),"
+            " (SELECT count(*) FROM game_file_checksum) FROM play_time"
+        ).fetchone()
+    )
+
+
+def ensure_stignore() -> None:
+    """Exclut les bases du plugin du partage Syncthing, si l'échange passe par sync/."""
+    if SYNC_DIR.parent != PLAYTIME_DATA:
+        return
+    stignore = PLAYTIME_DATA / ".stignore"
+    try:
+        current = stignore.read_text().splitlines()
+    except FileNotFoundError:
+        current = []
+    missing = [line for line in STIGNORE_LINES if line not in current]
+    if missing:
+        stignore.write_text("\n".join(current + missing) + "\n")
+        log(f"Ajouté à {stignore} : {', '.join(l for l in missing if not l.startswith('//'))}")
+
+
+def load_state() -> dict:
+    try:
+        return json.loads((STATE_DIR / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    (STATE_DIR / "state.json").write_text(json.dumps(state, indent=2))
+
+
+def export(local_db: Path, target: Path) -> None:
+    """Copie cohérente de la base, même pendant une écriture du plugin."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Fichier temporaire caché dans le même dossier : le renommage final est atomique,
+    # Syncthing ne voit jamais une copie à moitié écrite
+    fd, tmp_name = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        src = connect(local_db)
+        dst = sqlite3.connect(tmp)
+        try:
+            src.backup(dst)
+            # Sans WAL, la copie tient dans un seul fichier
+            dst.execute("PRAGMA journal_mode = DELETE")
+        finally:
+            dst.close()
+            src.close()
+        # mkstemp crée le fichier en 0600, Syncthing transmettrait ces droits
+        tmp.chmod(0o644)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def backup(local_db: Path, steam_id: str) -> None:
+    """Garde les dernières versions de la base locale avant chaque import."""
+    folder = STATE_DIR / "backups" / steam_id
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    src = connect(local_db)
+    dst = sqlite3.connect(folder / f"storage-{stamp}.db")
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    for old in sorted(folder.glob("storage-*.db"))[:-BACKUPS_KEPT]:
+        old.unlink()
+
+
+# En dessous, deux sessions se touchent sans se chevaucher : le plugin coupe une session
+# à minuit et la fin de la première partie dépasse 00:00:00 de quelques fractions de seconde
+OVERLAP_TOLERANCE_S = 60
+# Libellé des corrections créées par ce script, affiché par le plugin dans la liste des sessions
+DRIFT_SOURCE = "playtime-sync"
+
+
+def interval(date_time: str, duration: float) -> tuple[float, float]:
+    start = datetime.datetime.fromisoformat(date_time).timestamp()
+    return start, start + duration
+
+
+def is_session(duration: float, migrated: str | None) -> bool:
+    """Vraie session de jeu. Une correction manuelle ou une donnée importée d'un autre
+    plugin (migrated non nul) est un simple écart de temps : sa date ne dit pas quand
+    on a joué, elle ne peut chevaucher aucune session."""
+    return migrated is None and duration > 0
+
+
+def overlapping(row: tuple, rows: list[tuple]) -> list[tuple]:
+    """Sessions de rows qui recouvrent row de plus de OVERLAP_TOLERANCE_S."""
+    start, end = interval(row[0], row[1])
+    hits = []
+    for other in rows:
+        if other is row or not is_session(other[1], other[3]):
+            continue
+        s, e = interval(other[0], other[1])
+        if min(end, e) - max(start, s) > OVERLAP_TOLERANCE_S:
+            hits.append(other)
+    return hits
+
+
+def wins(row: tuple, others: list[tuple]) -> bool:
+    """Entre des sessions qui se chevauchent, chaque appareil garde la même : la plus
+    longue, puis la plus ancienne. Le choix ne dépend pas de l'appareil qui le fait."""
+    return all((-row[1], row[0]) < (-o[1], o[0]) for o in others)
+
+
+def merge(local_db: Path, remote_db: Path, dry_run: bool, quiet: bool = False) -> int:
+    """Importe les sessions de remote_db absentes de local_db et réaligne les totaux.
+    Renvoie le nombre de changements."""
+    remote = open_read_only(remote_db)
+    try:
+        remote_rows = remote.execute(
+            "SELECT date_time, duration, game_id, migrated FROM play_time"
+        ).fetchall()
+        names = dict(remote.execute("SELECT game_id, name FROM game_dict").fetchall())
+        associations = remote.execute(
+            "SELECT parent_game_id, child_game_id, created_at FROM game_association"
+        ).fetchall()
+        checksums = remote.execute(
+            "SELECT game_id, checksum, algorithm, chunk_size, created_at, updated_at"
+            " FROM game_file_checksum"
+        ).fetchall()
+    finally:
+        remote.close()
+    # Jeu, début et durée : deux corrections créées au même instant restent distinctes
+    remote_keys = {(game_id, date_time, duration) for date_time, duration, game_id, _ in remote_rows}
+
+    conn = connect(local_db)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        local: dict[str, list[tuple]] = {}
+        for row in conn.execute("SELECT date_time, duration, game_id, migrated FROM play_time"):
+            local.setdefault(row[2], []).append(row)
+        local_keys = {(r[2], r[0], r[1]) for rows in local.values() for r in rows}
+
+        to_import, to_delete = [], []
+        for row in remote_rows:
+            date_time, duration, game_id, _ = row
+            if (game_id, date_time, duration) in local_keys:
+                continue
+            rows = local.setdefault(game_id, [])
+            if is_session(duration, row[3]):
+                # Seules les sessions locales que l'autre appareil n'a pas sont en concurrence :
+                # il prend la même décision dans l'autre sens
+                rivals = [r for r in overlapping(row, rows) if (game_id, r[0], r[1]) not in remote_keys]
+                if rivals and not wins(row, rivals):
+                    continue
+                for rival in rivals:
+                    rows.remove(rival)
+                    local_keys.discard((game_id, rival[0], rival[1]))
+                    to_delete.append(rival)
+            rows.append(row)
+            local_keys.add((game_id, date_time, duration))
+            to_import.append(row)
+
+        if not quiet:
+            for sign, rows, source in (("-", to_delete, None), ("+", to_import, names)):
+                for date_time, duration, game_id, _ in rows:
+                    name = (source or {}).get(game_id) or game_name(conn, game_id)
+                    log(f"  {sign} {date_time[:16].replace('T', ' ')}  {duration / 60:7.0f} min  {name}")
+
+        # Le total suit les sessions ajoutées et supprimées, comme dans le plugin
+        for date_time, duration, game_id, _ in to_delete:
+            conn.execute(
+                "DELETE FROM play_time WHERE game_id = ? AND date_time = ? AND duration = ?",
+                (game_id, date_time, duration),
+            )
+            add_to_total(conn, game_id, -duration)
+        for date_time, duration, game_id, migrated in to_import:
+            # Le classement des jeux a besoin d'un nom dans game_dict
+            conn.execute(
+                "INSERT OR IGNORE INTO game_dict (game_id, name) VALUES (?, ?)",
+                (game_id, names.get(game_id) or game_id),
+            )
+            conn.execute(
+                "INSERT INTO play_time (date_time, duration, game_id, migrated) VALUES (?, ?, ?, ?)",
+                (date_time, duration, game_id, migrated),
+            )
+            add_to_total(conn, game_id, duration)
+        drifts = record_drift(conn, quiet)
+        linked = import_associations(conn, associations, names, quiet)
+        hashed = import_checksums(conn, checksums, names)
+
+        if dry_run:
+            conn.execute("ROLLBACK")
+        else:
+            conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+    if not quiet:
+        log(
+            f"  {len(to_import)} session(s) {'à importer' if dry_run else 'importée(s)'}"
+            f" ({sum(r[1] for r in to_import) / 3600:.1f} h), {len(to_delete)} doublon(s)"
+            f" {'à supprimer' if dry_run else 'supprimé(s)'}, {drifts} correction(s)"
+            f" {'à créer' if dry_run else 'créée(s)'}, {linked} association(s), {hashed} empreinte(s)"
+        )
+    return len(to_import) + len(to_delete) + drifts + linked + hashed
+
+
+def ensure_game(conn: sqlite3.Connection, game_id: str, names: dict) -> None:
+    # Les associations et les empreintes renvoient à game_dict
+    conn.execute(
+        "INSERT OR IGNORE INTO game_dict (game_id, name) VALUES (?, ?)",
+        (game_id, names.get(game_id) or game_id),
+    )
+
+
+def import_associations(conn: sqlite3.Connection, remote: list, names: dict, quiet: bool) -> int:
+    """Groupes de jeux de l'autre appareil. Le plugin additionne un parent et ses enfants.
+    Chaque appareil choisit son propre parent (voir reroot_groups) : on importe donc les
+    groupes, pas les couples parent/enfant tels quels. Deux jeux reliés sur l'autre appareil
+    finissent dans le même groupe ici. Une association supprimée n'est pas reportée."""
+    parent_of = dict(conn.execute("SELECT child_game_id, parent_game_id FROM game_association"))
+    added = 0
+    for parent, child, _ in remote:
+        root, other = parent_of.get(parent, parent), parent_of.get(child, child)
+        if root == other:
+            continue
+        ensure_game(conn, parent, names)
+        ensure_game(conn, child, names)
+        # Le groupe de other (lui et ses enfants) passe sous root
+        moved = [other] + [c for c, p in parent_of.items() if p == other]
+        conn.execute("DELETE FROM game_association WHERE parent_game_id = ?", (other,))
+        for game_id in moved:
+            conn.execute(
+                "INSERT INTO game_association (parent_game_id, child_game_id) VALUES (?, ?)",
+                (root, game_id),
+            )
+            parent_of[game_id] = root
+        added += len(moved)
+        if not quiet:
+            log(f"  > {game_name(conn, other)} ({', '.join(moved)}) rattaché à {game_name(conn, root)} ({root})")
+    return added
+
+
+def local_shortcuts(steam_id: str) -> dict[str, str]:
+    """Raccourcis non-Steam de cet appareil (appid -> nom), lus dans shortcuts.vdf."""
+    account_id = int(steam_id) - 76561197960265728 if steam_id.isdigit() else None
+    shortcuts: dict[str, str] = {}
+    for root in (HOME / ".local/share/Steam", HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam"):
+        vdf = root / "userdata" / str(account_id) / "config/shortcuts.vdf"
+        try:
+            data = vdf.read_bytes()
+        except OSError:
+            continue
+        # VDF binaire : champ entier (0x02) « appid » sur 4 octets little-endian, puis les
+        # champs texte (0x01) dont « AppName »
+        for part in re.split(rb"\x02appid\x00", data, flags=re.IGNORECASE)[1:]:
+            if len(part) < 4:
+                continue
+            name = re.search(rb"\x01AppName\x00([^\x00]*)", part, flags=re.IGNORECASE)
+            shortcuts[str(int.from_bytes(part[:4], "little"))] = (
+                name.group(1).decode(errors="replace") if name else ""
+            )
+    return shortcuts
+
+
+def is_non_steam(game_id: str) -> bool:
+    # Les appids des raccourcis non-Steam ont le bit de poids fort à 1
+    return game_id.isdigit() and int(game_id) >= 2**31
+
+
+def organize_groups(local_db: Path, shortcuts: dict[str, str], dry_run: bool, quiet: bool = False) -> int:
+    """Chaque réinstallation ou appareil crée un nouveau raccourci, donc un nouvel appid, pour le
+    même jeu. Un raccourci de cet appareil rejoint le groupe des autres appids non-Steam qui
+    portent exactement le même nom et ont du temps de jeu.
+
+    Dans la bibliothèque Steam, le plugin n'affiche le total d'un groupe que sur le parent.
+    Chaque appareil met donc en parent son propre raccourci, celui que sa bibliothèque montre :
+    tous les appareils affichent le même total, chacun sur son raccourci."""
+    if not shortcuts:
+        return 0
+    conn = connect(local_db)
+    changed = 0
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        names = {g: (n or "").strip().casefold() for g, n in conn.execute("SELECT game_id, name FROM game_dict")}
+        totals = dict(conn.execute("SELECT game_id, duration FROM overall_time"))
+        parent_of = dict(conn.execute("SELECT child_game_id, parent_game_id FROM game_association"))
+
+        def members(root: str) -> list[str]:
+            return [root] + [c for c, p in parent_of.items() if p == root]
+
+        def move_under(new_root: str, old_root: str) -> list[str]:
+            moved = members(old_root)
+            conn.execute("DELETE FROM game_association WHERE parent_game_id = ?", (old_root,))
+            for game_id in moved:
+                if game_id != new_root:
+                    conn.execute(
+                        "INSERT INTO game_association (parent_game_id, child_game_id) VALUES (?, ?)",
+                        (new_root, game_id),
+                    )
+                    parent_of[game_id] = new_root
+            parent_of.pop(new_root, None)
+            return moved
+
+        # 1. Regroupement par nom
+        for shortcut, shortcut_name in sorted(shortcuts.items()):
+            key = shortcut_name.strip().casefold()
+            if not key:
+                continue
+            for game_id, name in list(names.items()):
+                if name != key or game_id == shortcut or not is_non_steam(game_id):
+                    continue
+                mine, theirs = parent_of.get(shortcut, shortcut), parent_of.get(game_id, game_id)
+                if mine == theirs or sum(totals.get(m, 0) for m in members(theirs)) <= 0:
+                    continue
+                if shortcut not in names:
+                    ensure_game(conn, shortcut, {shortcut: shortcut_name})
+                    names[shortcut] = key
+                moved = move_under(mine, theirs)
+                changed += 1
+                if not quiet:
+                    log(f"  > {shortcut_name} : {', '.join(moved)} rejoint le raccourci {shortcut}")
+
+        # 2. Le raccourci de cet appareil devient le parent de son groupe
+        for root in {parent_of.get(g, g) for g in parent_of}:
+            group = members(root)
+            local = [m for m in group if m in shortcuts]
+            if not local or root in local:
+                continue
+            # Plusieurs raccourcis locaux pour le même jeu : le dernier joué
+            new_root = max(local, key=lambda m: conn.execute(
+                "SELECT coalesce(max(date_time), '') FROM play_time WHERE game_id = ? AND migrated IS NULL",
+                (m,)).fetchone()[0])
+            move_under(new_root, root)
+            changed += 1
+            if not quiet:
+                log(f"  ^ {game_name(conn, new_root)} : parent {root} -> {new_root} (raccourci de cet appareil)")
+        conn.execute("ROLLBACK" if dry_run else "COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return changed
+
+
+def import_checksums(conn: sqlite3.Connection, remote: list, names: dict) -> int:
+    """Empreintes des fichiers de jeu (option « Files checksum » du plugin) : les raccourcis
+    non-Steam qui lancent le même fichier sont regroupés, même avec des appids différents.
+    Chaque appareil ne calcule que celles de ses propres raccourcis."""
+    added = 0
+    for game_id, checksum, algorithm, chunk_size, created_at, updated_at in remote:
+        ensure_game(conn, game_id, names)
+        added += conn.execute(
+            "INSERT OR IGNORE INTO game_file_checksum"
+            " (game_id, checksum, algorithm, chunk_size, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (game_id, checksum, algorithm, chunk_size, created_at, updated_at),
+        ).rowcount
+    return added
+
+
+def add_to_total(conn: sqlite3.Connection, game_id: str, delta: float) -> None:
+    conn.execute(
+        "INSERT INTO overall_time (game_id, duration) VALUES (?, ?)"
+        " ON CONFLICT (game_id) DO UPDATE SET duration = duration + excluded.duration",
+        (game_id, delta),
+    )
+
+
+def game_name(conn: sqlite3.Connection, game_id: str) -> str:
+    row = conn.execute("SELECT name FROM game_dict WHERE game_id = ?", (game_id,)).fetchone()
+    return row[0] if row and row[0] else game_id
+
+
+def record_drift(conn: sqlite3.Connection, quiet: bool) -> int:
+    """Le total d'un jeu doit valoir la somme de ses sessions. Une vieille base peut s'en
+    écarter, par exemple quand un temps a été recopié d'un ancien raccourci. L'écart devient
+    une correction, comme le plugin en crée : le total affiché ne change pas, et la
+    correction passe aux autres appareils comme une session."""
+    rows = conn.execute(
+        """
+        SELECT o.game_id, o.duration - coalesce(p.total, 0)
+        FROM overall_time o
+        LEFT JOIN (SELECT game_id, sum(duration) AS total FROM play_time GROUP BY game_id) p
+            USING (game_id)
+        WHERE abs(o.duration - coalesce(p.total, 0)) >= 1
+        """
+    ).fetchall()
+    now = datetime.datetime.now().isoformat()
+    for game_id, delta in rows:
+        if not quiet:
+            log(f"  ~ correction {delta / 3600:+.1f} h  {game_name(conn, game_id)}")
+        conn.execute(
+            "INSERT INTO play_time (date_time, duration, game_id, migrated) VALUES (?, ?, ?, ?)",
+            (now, delta, game_id, DRIFT_SOURCE),
+        )
+    return len(rows)
+
+
+def sync(dry_run: bool) -> int:
+    if not PLAYTIME_USERS.is_dir():
+        log(f"Pas de données PlayTime dans {PLAYTIME_USERS}, rien à faire")
+        return 0
+    if not dry_run:
+        ensure_stignore()
+        SYNC_DIR.mkdir(parents=True, exist_ok=True)
+    elif not SYNC_DIR.is_dir():
+        log(f"Le dossier d'échange {SYNC_DIR} n'existe pas encore")
+
+    me = device_name()
+    state = load_state()
+
+    for user_dir in sorted(p for p in PLAYTIME_USERS.iterdir() if p.is_dir()):
+        steam_id = user_dir.name
+        local_db = user_dir / "storage.db"
+        if not local_db.is_file():
+            continue
+        exchange = SYNC_DIR / steam_id
+
+        # Les copies en conflit de Syncthing finissent aussi par .db : on les ignore
+        others = sorted(
+            p for p in exchange.glob("*.db")
+            if p.stem != me and ".sync-conflict-" not in p.name and not p.name.startswith(".")
+        )
+        for other in others:
+            log(f"[{steam_id}] import depuis {other.stem}")
+            if not dry_run and merge(local_db, other, dry_run=True, quiet=True):
+                backup(local_db, steam_id)
+            merge(local_db, other, dry_run)
+
+        shortcuts = local_shortcuts(steam_id)
+        if organize_groups(local_db, shortcuts, dry_run=True, quiet=True):
+            if not dry_run:
+                backup(local_db, steam_id)
+            log(f"[{steam_id}] groupes de jeux")
+            organize_groups(local_db, shortcuts, dry_run)
+
+        if dry_run:
+            continue
+        # Exporte seulement si la base a changé : pas de transfert Syncthing inutile
+        conn = connect(local_db)
+        try:
+            current = fingerprint(conn)
+        finally:
+            conn.close()
+        target = exchange / f"{me}.db"
+        if state.get(steam_id) != current or not target.is_file():
+            export(local_db, target)
+            state[steam_id] = current
+            log(f"[{steam_id}] exporté vers {target}")
+
+    if not dry_run:
+        save_state(state)
+    return 0
+
+
+SERVICE = """\
+[Unit]
+Description=Synchronise les sessions Decky PlayTime avec les autres appareils
+ConditionPathIsDirectory=%h/homebrew/data/SDH-PlayTime/users
+
+[Service]
+Type=oneshot
+ExecStart={exec}
+"""
+
+TIMER = """\
+[Unit]
+Description=Synchronise régulièrement les sessions Decky PlayTime
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def install() -> int:
+    """Pour un appareil sans cette image : copie le script et crée un timer utilisateur."""
+    bin_path = HOME / ".local/bin/playtime-sync"
+    units = HOME / ".config/systemd/user"
+    bin_path.parent.mkdir(parents=True, exist_ok=True)
+    units.mkdir(parents=True, exist_ok=True)
+    if Path(__file__).resolve() != bin_path.resolve():
+        shutil.copy2(__file__, bin_path)
+    bin_path.chmod(0o755)
+    (units / "playtime-sync.service").write_text(SERVICE.format(exec=bin_path))
+    (units / "playtime-sync.timer").write_text(TIMER)
+    # Avant le timer : Syncthing ne doit plus toucher aux bases du plugin
+    ensure_stignore()
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", "--now", "playtime-sync.timer"], check=True)
+    log(f"Installé : {bin_path}, timer toutes les 15 minutes")
+    log(f"Nom de cet appareil : {device_name()}")
+    log("Sessions que le timer va importer :")
+    return sync(dry_run=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("command", nargs="?", choices=["sync", "install"], default="sync")
+    parser.add_argument("--dry-run", action="store_true", help="affiche sans rien écrire")
+    args = parser.parse_args()
+    if args.command == "install":
+        return install()
+    return sync(args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
