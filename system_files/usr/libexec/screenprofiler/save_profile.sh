@@ -1,17 +1,11 @@
 #!/bin/bash
 
-default_konsave_state=1
-
-if [ $# -eq 1 ]; then
-    filename="$1"
-    konsave_state="$default_konsave_state"
-elif [ $# -eq 2 ] && [[ "$2" =~ ^[01]$ ]]; then
-    filename="$1"
-    konsave_state="$2"
-else
-    echo "Usage: $0 filename [konsave_state (0 or 1)]"
+if [ $# -ne 1 ]; then
+    echo "Usage: $0 filename"
     exit 1
 fi
+
+filename="$1"
 
 # /usr is read-only: profiles live in the user's home
 data_dir="$HOME/.local/programs/screenprofiler"
@@ -26,17 +20,8 @@ primary_monitor=$(xrandr --query |
 
 current_config=$(jq \
     --arg pm "$primary_monitor" \
-    --argjson ki "$konsave_state" \
-    '. + {
-        primaryMonitor: $pm,
-        konsaveintegration: $ki
-    }' <<< "$current_config")
+    '. + {primaryMonitor: $pm}' <<< "$current_config")
 
 echo "$current_config" > "$profiles_dir/$filename"
 
 echo "Screen profile saved: $filename"
-
-if [ "$konsave_state" -eq 1 ] && command -v konsave >/dev/null 2>&1; then
-    konsave -s "$filename" -f
-    echo "Konsave profile saved: $filename"
-fi

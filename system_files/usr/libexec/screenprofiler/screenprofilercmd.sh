@@ -4,17 +4,20 @@ script_dir="$(dirname "$(realpath "$0")")"
 # /usr is read-only: profiles live in the user's home
 data_dir="$HOME/.local/programs/screenprofiler"
 profiles_dir="$data_dir/profiles"
+# Ligne 1 : dernier profil chargé, ligne 2 : hdr ou sdr s'il était forcé
 state_file="$data_dir/last_profile"
 mkdir -p "$profiles_dir"
 
 display_help() {
-    echo "Usage: $0 {save|load|remove|list|reload} [profilename] [konsave_state]"
+    echo "Usage: $0 {save|load|check|remove|list|reload} [profilename] [hdr|sdr]"
     echo
-    echo "  save   <name> [0|1]  Save a screen profile"
-    echo "  load   <name>        Load a screen profile"
-    echo "  remove <name>        Remove a screen profile"
-    echo "  list                 List available profiles"
-    echo "  reload               Reload the last loaded profile"
+    echo "  save   <name>            Save the current screens as a profile"
+    echo "  load   <name> [hdr|sdr]  Load a screen profile, HDR forced on the primary monitor"
+    echo "                           with hdr or sdr, taken from the profile otherwise"
+    echo "  check  <name>            Check whether the screens match a profile"
+    echo "  remove <name>            Remove a screen profile"
+    echo "  list                     List available profiles"
+    echo "  reload                   Reload the last loaded profile"
 }
 
 case "$1" in
@@ -24,17 +27,22 @@ case "$1" in
         ;;
 
     save)
-        "$script_dir/save_profile.sh" "$2" "$3"
+        "$script_dir/save_profile.sh" "$2"
         ;;
 
     load)
-        "$script_dir/load_profile.sh" "$2" || exit 1
-        echo "$2" > "$state_file"
+        "$script_dir/load_profile.sh" "$2" ${3:+"$3"} || exit 1
+        printf '%s\n' "$2" ${3:+"$3"} > "$state_file"
+        ;;
+
+    check)
+        "$script_dir/load_profile.sh" --check "$2"
         ;;
 
     reload)
         if [ -f "$state_file" ]; then
-            "$script_dir/load_profile.sh" "$(cat "$state_file")"
+            mapfile -t last < "$state_file"
+            "$script_dir/load_profile.sh" "${last[@]}"
         else
             echo "No profile has been loaded yet."
             exit 1

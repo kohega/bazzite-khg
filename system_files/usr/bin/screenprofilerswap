@@ -32,13 +32,33 @@ fi
 echo "Dernière résolution associée à 'mode --' : $resolution"
 
 # ============================================================
+# HDR demandé par le client Moonlight connecté
+# ============================================================
+
+# Les profils de stream ont été enregistrés avec ou sans HDR : c'est le
+# client actuel qui décide, d'après les lignes depuis la dernière déconnexion
+last_disconnected=$(
+    grep -n 'CLIENT DISCONNECTED' "$SUNSHINE_LOG" |
+    tail -n 1 |
+    cut -d: -f1
+)
+
+if tail -n +"$(( ${last_disconnected:-0} + 1 ))" "$SUNSHINE_LOG" | grep -q 'hdrMode -- 1'; then
+    hdr_mode=hdr
+    echo "Moonlight HDR : activé"
+else
+    hdr_mode=sdr
+    echo "Moonlight HDR : désactivé"
+fi
+
+# ============================================================
 # Charger le profil
 # ============================================================
 
 echo
 echo "Chargement du profil : $resolution"
 
-if ! "$SCREENPROFILERCMD" load "$resolution"; then
+if ! "$SCREENPROFILERCMD" load "$resolution" "$hdr_mode"; then
     echo "Impossible de charger le profil $resolution." >&2
     exit 1
 fi
