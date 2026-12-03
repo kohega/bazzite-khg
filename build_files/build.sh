@@ -53,7 +53,7 @@ rm -f /usr/lib64/firefox/browser/defaults/preferences/firefox-redhat-default-pre
 
 log "Enabling system services"
 systemctl enable podman.socket zerotier-one.service lactd.service smb.service tuned-ppd.service tuned.service uupd.timer
-systemctl --global enable syncthing.service
+systemctl --global enable syncthing.service playtime-sync.timer
 
 log "Adding personal just recipes"
 echo "import \"/usr/share/kohega/just/kohega.just\"" >> /usr/share/ublue-os/justfile

@@ -1,0 +1,9 @@
+[Unit]
+Description=Synchronise les sessions Decky PlayTime avec les autres appareils
+# Ne tourne que si le plugin PlayTime est installé
+ConditionUser=!@system
+ConditionPathIsDirectory=%h/homebrew/data/SDH-PlayTime/users
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/playtime-sync
