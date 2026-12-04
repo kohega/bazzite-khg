@@ -1,0 +1,10 @@
+[Unit]
+Description=Remove Firefox profile langpacks shadowing the system langpack
+ConditionPathExists=/usr/lib64/firefox/langpacks
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/firefox-langpack-cleanup
+
+[Install]
+WantedBy=default.target
