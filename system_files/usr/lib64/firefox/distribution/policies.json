@@ -1,0 +1,14 @@
+{
+  "policies": {
+    "Preferences": {
+      "extensions.enabledScopes": {
+        "Value": 7,
+        "Status": "locked"
+      },
+      "extensions.autoDisableScopes": {
+        "Value": 13,
+        "Status": "locked"
+      }
+    }
+  }
+}

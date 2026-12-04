@@ -1,0 +1,22 @@
+#!/usr/bin/bash
+# Remove profile-installed (AMO) Firefox langpacks that shadow the langpack
+# provided by the Fedora RPM. Profile langpacks are locked to one Firefox
+# version and get disabled after each Firefox update in the image, which
+# switches the UI back to English. The Fedora one always matches the RPM.
+set -u
+
+MOZ_DIR="$HOME/.mozilla"
+FEDORA_DIR="$MOZ_DIR/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
+
+[ -d "$FEDORA_DIR" ] || exit 0
+# Never touch a profile while Firefox runs
+pgrep -u "$(id -u)" -f '^/usr/lib64/firefox/firefox' >/dev/null && exit 0
+
+shopt -s nullglob
+for fedora_lp in "$FEDORA_DIR"/langpack-*@firefox.mozilla.org.xpi; do
+    name=$(basename "$fedora_lp")
+    for profile_lp in "$MOZ_DIR"/firefox/*/extensions/"$name"; do
+        echo "Removing shadowing langpack: $profile_lp"
+        rm -f -- "$profile_lp"
+    done
+done
