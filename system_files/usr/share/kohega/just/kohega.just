@@ -199,6 +199,14 @@ setup-fstab:
         [ -d "$d" ] || echo "ATTENTION : le point de montage $d n'existe pas"
     done
 
+    # Les identifiants Freebox ne doivent être lisibles que par leur propriétaire
+    creds="$HOME/.config/.freeboxcredentials"
+    if [ -f "$creds" ]; then
+        chmod 600 "$creds"
+    else
+        echo "ATTENTION : $creds n'existe pas, /freebox ne pourra pas être monté"
+    fi
+
     sudo systemctl daemon-reload
     # Un disque déjà monté le serait une seconde fois, par-dessus le premier
     mountpoint -q /data || sudo mount /data || echo "Montage de /data impossible"
@@ -294,7 +302,6 @@ restore-khg: install-system-flatpaks
     sudo loginctl enable-linger kohega
     sudo usermod -aG kvm,libvirt kohega
     sudo setsebool -P container_use_dri_devices 1
-    sudo setsebool -P samba_enable_home_dirs 1
     sudo timedatectl set-local-rtc '0'
     sudo systemctl disable NetworkManager-wait-online.service
     systemctl disable --now --user ntfs-nag.service
@@ -315,7 +322,7 @@ restore-khg: install-system-flatpaks
         echo "No connected Ethernet interface, firewall zone not assigned"
     fi
     sudo firewall-cmd --set-default-zone=home
-    sudo firewall-cmd --permanent --add-port={29997,47984,47989,47990,48010}/tcp --add-port={47998,47999,48000,48002,48010}/udp
+    sudo firewall-cmd --permanent --add-port={47984,47989,47990,48010}/tcp --add-port={47998,47999,48000,48002,48010}/udp
     sudo firewall-cmd --permanent --add-service={ssh,samba,samba-client,syncthing,syncthing-gui,syncthing-relay,zerotier,spotify-sync,steam-lan-transfer,steam-streaming}
     sudo firewall-cmd --reload
 

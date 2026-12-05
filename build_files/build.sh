@@ -42,9 +42,6 @@ for program in /usr/bin/{spectacleb,spectacler,OmniRCM} /usr/lib64/ladspa/librnn
     fi
 done
 
-#log "Allow Samba on home dirs"
-#setsebool -P samba_enable_home_dirs=1
-
 #log "Enable loading kernel modules"
 #setsebool -P domain_kernel_load_modules on
 
