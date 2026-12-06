@@ -4,6 +4,15 @@
 
 My own custom [bootc](https://github.com/bootc-dev/bootc) image based on [Bazzite](https://github.com/ublue-os/bazzite/) (`bazzite:stable`). It started as a personal image for my HTPC, running the desktop variant. It now runs on all my PCs except the Steam Deck.
 
+### Pinned image
+
+The `pinned` tag is the same image built on an older Bazzite release, for a machine hit by a regression in a newer one. It is only built by hand: run the workflow with a `base_tag` such as `stable-45.20261105` (kernel 7.2.15, before the kernel 7.3 AMD bug that clamps the iGPU to 600 MHz after resume). The weekly build and pushes to `main` keep building `latest` on `bazzite:stable`.
+
+```
+gh workflow run build.yml --repo kohega/bazzite-khg -f base_tag=stable-45.20261105
+rpm-ostree rebase ostree-unverified-registry:ghcr.io/kohega/bazzite-khg:pinned   # back: ...:latest
+```
+
 ## System changes
 
 - Mount points `/data`, `/videos`, `/games` and `/freebox`
