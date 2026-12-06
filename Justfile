@@ -95,6 +95,10 @@ build $target_image=image_name $tag=default_tag:
     set -euox pipefail
 
     BUILD_ARGS=()
+    # Older Bazzite base for the "pinned" image, "stable" otherwise
+    if [[ -n "${BASE_TAG:-}" ]]; then
+        BUILD_ARGS+=("--build-arg" "BASE_TAG=${BASE_TAG}")
+    fi
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short HEAD)
@@ -202,10 +206,11 @@ generate-build-tags $target_image=image_name $tag=default_tag:
         GIT_SHA=$(git rev-parse --short HEAD)
         BUILD_TAGS+=("${tag}-${GIT_SHA}")
         BUILD_TAGS+=("${tag}-${DATE}-${GIT_SHA}")
-        BUILD_TAGS+=("${DATE}-${GIT_SHA}")
+        # Tags without a prefix belong to the main image only
+        [[ "${tag}" != "{{ default_tag }}" ]] || BUILD_TAGS+=("${DATE}-${GIT_SHA}")
     fi
 
-    BUILD_TAGS+=("${DATE}")
+    [[ "${tag}" != "{{ default_tag }}" ]] || BUILD_TAGS+=("${DATE}")
     BUILD_TAGS+=("${tag}")
     BUILD_TAGS+=("${tag}-${DATE}")
 

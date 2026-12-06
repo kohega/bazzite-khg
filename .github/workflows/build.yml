@@ -9,12 +9,18 @@ on:
     paths-ignore:
       - '**/README.md'
   workflow_dispatch:
+    inputs:
+      base_tag:
+        description: 'Older Bazzite tag (e.g. stable-45.20261105): builds the "pinned" image instead of "latest"'
+        required: false
+        default: ''
 
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
+  BASE_TAG: ${{ inputs.base_tag }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.base_tag || 'stable' }}
   cancel-in-progress: true
 
 jobs:
@@ -78,6 +84,13 @@ jobs:
         id: gen-default-tag
         run: |
           DEFAULT_TAG=$(just generate-default-tag)
+
+          # Older Bazzite base: separate "pinned" image, "latest" stays on stable
+          if [[ -n "${BASE_TAG}" ]]; then
+            [[ "${BASE_TAG}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid base tag: ${BASE_TAG}"; exit 1; }
+            skopeo inspect --format '{{index .Labels "ostree.linux"}}' "docker://ghcr.io/ublue-os/bazzite:${BASE_TAG}"
+            DEFAULT_TAG=pinned
+          fi
 
           echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
 
@@ -164,11 +177,11 @@ jobs:
 
       # À garder en dernier : on mémorise le digest de la base seulement si tout a réussi
       - name: Remember base digest
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !inputs.base_tag
         run: echo "${{ needs.check_base.outputs.digest }}" > .base-digest
 
       - name: Save base digest
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !inputs.base_tag
         uses: actions/cache/save@v6
         with:
           path: .base-digest
