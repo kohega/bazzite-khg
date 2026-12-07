@@ -129,6 +129,7 @@ LAYERED_PACKAGES=(
     zerotier-one
     gaze
     gaze-gui
+    gaze-kde
     ydotool
     kvantum
 )
