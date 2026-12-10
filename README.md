@@ -134,7 +134,7 @@ Run them with `ujust <recipe>`.
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
-| `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command |
+| `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command. Give the main account once with `--main-id`; account icons go in `~/.local/share/dofus-icons/<ACCOUNT_ID>.png` and their names in the `[accounts]` section of `dofus config edit` |
 | `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
 | `clean` | Remove unused container images and Flatpaks, clear rpm-ostree temporary files and cached metadata, empty `~/.cache`, trim system logs and drop the RAM cache |
