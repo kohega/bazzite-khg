@@ -11,7 +11,7 @@
 #   dofus-manager --uninstall              désinstalle
 set -u
 
-MAIN_ID="122152715"
+MAIN_ID=""
 ZAAP=""
 ICONS_SRC=""
 PRESET=""
@@ -26,6 +26,8 @@ UNIT="$UNIT_DIR/dofus-manager.service"
 KWIN_DIR="$HOME/.local/share/kwin/scripts/DofusManager"
 ICON_DIR="$HOME/.local/share/dofus-icons"
 CONF_DIR="$HOME/.config/dofus-manager"
+# ACCOUNT_ID du compte principal, retenu par --main-id (pas dans le dépôt public)
+MAIN_ID_FILE="$CONF_DIR/main-id"
 APP_DIR="$HOME/.local/share/applications"
 BACKUP_SUFFIX=".bak-installer"
 RULE_DOFUS="dofus-manager"               # groupes des règles KWin créées par l'installateur
@@ -44,12 +46,12 @@ usage() {
     cat << 'EOF'
 Usage : dofus-manager [options]
   --zaap CHEMIN       chemin de zaap-start.sh (sinon recherche automatique)
-  --main-id ID        ACCOUNT_ID du compte principal (défaut : 122152715)
+  --main-id ID        ACCOUNT_ID du compte principal (obligatoire la 1re fois, retenu ensuite)
   --icons DOSSIER     copie les icônes <ACCOUNT_ID>.png de ce dossier
   --fps NOM           limites FPS de ce PC : off ou default (aucune limite), standard (60/30) ou high (120/60)
   --audio MODE        son des comptes en arrière-plan : mute (coupé, défaut) ou duck[:VOLUME] (sans VOLUME : duck_default de la config, sinon 35 ; ex. duck:20)
   --keep-main on|off  son gardé sur le main + le dernier secondaire joué (off par défaut)
-  --uninstall         désinstalle et remet zaap-start.sh d'origine
+  --uninstall         désinstalle et remet le zaap-start.sh sauvegardé à l'installation
   -h, --help          affiche cette aide
 
 Commandes transmises à « dofus » (une fois installé) : config, fps, audio, profile, reload
@@ -81,7 +83,11 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" -ne 0 ] || die "ne pas lancer avec sudo : tout s'installe dans ton dossier utilisateur"
-case "$MAIN_ID" in ''|*[!0-9]*) die "--main-id doit être un nombre (ACCOUNT_ID)" ;; esac
+if [ "$ACTION" = install ]; then
+    [ -n "$MAIN_ID" ] || MAIN_ID=$(cat "$MAIN_ID_FILE" 2>/dev/null)
+    [ -n "$MAIN_ID" ] || die "indique une première fois le compte principal : dofus-manager --main-id ACCOUNT_ID"
+    case "$MAIN_ID" in *[!0-9]*) die "--main-id doit être un nombre (ACCOUNT_ID)" ;; esac
+fi
 case "$PRESET" in default) PRESET="off" ;; esac
 case "$PRESET" in ''|off|standard|high) ;; *) die "--fps : off (ou default), standard ou high" ;; esac
 case "$AUDIO" in
@@ -224,18 +230,9 @@ DEBOUNCE_MS = 100
 VERBOSE = False              # True : journalise aussi chaque changement de fenêtre active
 
 # --- Icônes ---
-ACCOUNTS = {                 # libellés facultatifs (sinon l'ID sert de nom)
-    "122152715": "Uchiumi (Feca, main)",
-    "38232369": "Sotoumi (Pandawa)",
-    "35421818": "Migiumi (Eniripsa)",
-    "140950357": "Hidariumi (Steamer)",
-    "128154982": "Higashiumi (Zobal)",
-    "152948564": "Nekoyumi (Ecaflip)",
-}
+ACCOUNTS = {}                # libellés : section [accounts] de la config (sinon l'ID sert de nom)
 ICON_DIR = os.path.expanduser("~/.local/share/dofus-icons")
 APP_DIR = os.path.expanduser("~/.local/share/applications")
-SYS_ICON_DIR = "/usr/share/pixmaps"      # icônes et lanceurs fournis par l'image
-SYS_APP_DIR = "/usr/share/applications"
 ICON_LOG = os.path.expanduser("~/.cache/dofus-icons.log")
 ICON_WAIT_WINDOW = 180       # s max pour voir apparaître la fenêtre
 ICON_SETTLE = 5              # s après l'apparition (règles KWin)
@@ -273,7 +270,7 @@ CONFIG_TEMPLATE = """# Réglages avancés de Dofus Manager (ce PC). Jamais modif
 
 # Libellés des comptes (lanceurs d'icônes) : ACCOUNT_ID = nom
 [accounts]
-# 122152715 = Uchiumi (Feca, main)
+# 123456789 = Pseudo (Classe)
 """
 
 _DEFAULTS = {
@@ -748,12 +745,9 @@ def icon_log(acc, msg):
 
 
 def find_icon(acc):
-    """Ton icône d'abord, sinon celle de l'image ; None si aucune."""
-    for png in (os.path.join(ICON_DIR, f"{acc}.png"),
-                os.path.join(SYS_ICON_DIR, f"dofus-{acc}.png")):
-        if os.path.exists(png):
-            return png
-    return None
+    """Icône <ACCOUNT_ID>.png du compte ; None si aucune."""
+    png = os.path.join(ICON_DIR, f"{acc}.png")
+    return png if os.path.exists(png) else None
 
 
 def run_icon(acc):
@@ -774,16 +768,6 @@ def run_icon(acc):
 
     def ensure_desktop_file():
         path = os.path.join(APP_DIR, f"dofus-{acc}.desktop")
-        renamed = ACCOUNTS.get(acc) != _DEFAULTS["ACCOUNTS"].get(acc)
-        if (not renamed and os.path.dirname(png) == SYS_ICON_DIR
-                and os.path.exists(os.path.join(SYS_APP_DIR, f"dofus-{acc}.desktop"))):
-            # le lanceur de l'image suffit (sauf nom changé dans [accounts]) :
-            # une ancienne copie locale le masquerait
-            if os.path.exists(path):
-                os.remove(path)
-                subprocess.run(["kbuildsycoca6"], check=False)
-                log("Ancien fichier .desktop local supprimé")
-            return
         os.makedirs(APP_DIR, exist_ok=True)
         content = (
             "[Desktop Entry]\nType=Application\n"
@@ -1248,7 +1232,7 @@ fi
 
 # Manager (FPS, audio) : démarre s'il ne tourne pas ; icône du compte en arrière-plan
 systemctl --user start dofus-manager.service >/dev/null 2>&1 || true
-if [ -f "$HOME/.local/share/dofus-icons/$ACCOUNT_ID.png" ] || [ -f "/usr/share/pixmaps/dofus-$ACCOUNT_ID.png" ]; then
+if [ -f "$HOME/.local/share/dofus-icons/$ACCOUNT_ID.png" ]; then
     /usr/bin/python3 "$HOME/.local/bin/dofus-manager.py" icon "$ACCOUNT_ID" </dev/null >/dev/null 2>&1 &
 fi
 
@@ -1295,7 +1279,7 @@ fi
 exit $?
 EOF
     chmod +x "$ZAAP"
-    ok "zaap-start.sh remis d'origine : $ZAAP"
+    warn "Pas de copie d'avant l'installation : zaap-start.sh reconstruit ($ZAAP)"
 }
 
 install_icons() {
@@ -1312,13 +1296,12 @@ install_icons() {
         done
         ok "$n icône(s) copiée(s) dans $ICON_DIR"
     fi
-    local own system
+    local own
     own=$(find "$ICON_DIR" -maxdepth 1 -name '[0-9]*.png' | wc -l)
-    system=$(find /usr/share/pixmaps -maxdepth 1 -name 'dofus-[0-9]*.png' 2>/dev/null | wc -l)
-    if [ $((own + system)) -eq 0 ]; then
+    if [ "$own" -eq 0 ]; then
         warn "Aucune icône (<ACCOUNT_ID>.png dans $ICON_DIR) : les comptes gardent l'icône générique"
     else
-        ok "Icônes de compte : $system dans l'image, $own dans $ICON_DIR (prioritaires)"
+        ok "Icônes de compte : $own dans $ICON_DIR"
     fi
 }
 
@@ -1377,6 +1360,8 @@ set_preset() {
 do_install() {
     printf '%s%sDOFUS MANAGER%s - installation (compte principal : %s)\n' "$B" "$C" "$N" "$MAIN_ID"
     check_deps
+    mkdir -p "$CONF_DIR"
+    printf '%s\n' "$MAIN_ID" > "$MAIN_ID_FILE"
     find_zaap
     ok "zaap-start.sh trouvé : $ZAAP"
     title "INSTALLATION DES FICHIERS"
@@ -1418,8 +1403,12 @@ do_uninstall() {
     kwin_reload
     ok "Service et script KWin retirés"
     if find_zaap soft; then
-        write_stock_zaap
-        [ -f "$ZAAP$BACKUP_SUFFIX" ] && say "  (copie d'avant l'installation : $ZAAP$BACKUP_SUFFIX)"
+        if [ -f "$ZAAP$BACKUP_SUFFIX" ]; then
+            mv -f "$ZAAP$BACKUP_SUFFIX" "$ZAAP"
+            ok "zaap-start.sh d'origine remis : $ZAAP"
+        else
+            write_stock_zaap
+        fi
     else
         warn "zaap-start.sh non trouvé ou ambigu : relance avec --uninstall --zaap CHEMIN"
     fi

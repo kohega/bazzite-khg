@@ -58,6 +58,8 @@ The live databases must stay out of Syncthing, or a copy would overwrite the ses
 
 The `playtime-sync.timer` user timer runs it every 15 minutes. On a device without this image, such as the Steam Deck, copy `/usr/bin/playtime-sync` there and run `python3 playtime-sync install`.
 
+Tests of the merge rules: `python3 -m unittest discover tests` from the repo root.
+
 A non-Steam game has a different app ID on every device: shortcuts with the same name are grouped automatically, and differently named ones can be linked with PlayTime's game association. The *Files checksum* option also groups them in the statistics, but the Steam library then shows the total on one device only (the smallest app ID of the group).
 
 ## Theme
@@ -134,7 +136,7 @@ Run them with `ujust <recipe>`.
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
-| `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command |
+| `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command. Give the main account once with `--main-id`; account icons go in `~/.local/share/dofus-icons/<ACCOUNT_ID>.png` and their names in the `[accounts]` section of `dofus config edit` |
 | `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
 | `clean` | Remove unused container images and Flatpaks, clear rpm-ostree temporary files and cached metadata, empty `~/.cache`, trim system logs and drop the RAM cache |
