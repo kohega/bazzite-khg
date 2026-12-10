@@ -3,12 +3,15 @@
 Run from the repo root: python3 -m unittest discover tests
 """
 import sqlite3
+import sys
 import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
+# No __pycache__ next to the script: system_files is copied into the image
+sys.dont_write_bytecode = True
 SCRIPT = Path(__file__).resolve().parent.parent / "system_files/usr/bin/playtime-sync"
 _loader = SourceFileLoader("playtime_sync", str(SCRIPT))
 ps = module_from_spec(spec_from_loader("playtime_sync", _loader))

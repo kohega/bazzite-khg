@@ -3,4 +3,4 @@ _build_*
 output
 _build-*/**
 *_chunkah_*
-*_rpm-ostree_*
+*_rpm-ostree_*__pycache__/

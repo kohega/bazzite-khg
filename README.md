@@ -58,6 +58,8 @@ The live databases must stay out of Syncthing, or a copy would overwrite the ses
 
 The `playtime-sync.timer` user timer runs it every 15 minutes. On a device without this image, such as the Steam Deck, copy `/usr/bin/playtime-sync` there and run `python3 playtime-sync install`.
 
+Tests of the merge rules: `python3 -m unittest discover tests` from the repo root.
+
 A non-Steam game has a different app ID on every device: shortcuts with the same name are grouped automatically, and differently named ones can be linked with PlayTime's game association. The *Files checksum* option also groups them in the statistics, but the Steam library then shows the total on one device only (the smallest app ID of the group).
 
 ## Theme
