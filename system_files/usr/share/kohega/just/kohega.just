@@ -136,33 +136,35 @@ clean:
     sync
     echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
 
-# Enable AMD GPU overclocking capability. This can then be changed in for example LACT.
-enable-amdgpu-oc:
+# Set kernel arguments: add the missing ones, replace the value of a key set to another value
+[private]
+kohega-kargs +args:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    echo "Enabling AMD GPU overclocking"
+    current=" $(rpm-ostree kargs) "
+    changes=()
+    for arg in {{ args }}; do
+      [[ "$current" == *" $arg "* ]] && continue
+      if [[ "$current" == *" ${arg%%=*}="* ]]; then
+        changes+=("--replace=$arg")
+      else
+        changes+=("--append=$arg")
+      fi
+    done
 
-    if ! rpm-ostree kargs | grep -q "amdgpu.ppfeaturemask="; then
-      echo "Updating rpm-ostree kernel arguments"
-      sudo rpm-ostree kargs --append "amdgpu.ppfeaturemask=0xFFF7FFFF"
+    if (( ${#changes[@]} )); then
+      echo "Updating rpm-ostree kernel arguments: ${changes[*]}"
+      sudo rpm-ostree kargs "${changes[@]}"
     else
       echo "Already enabled"
     fi
+
+# Enable AMD GPU overclocking capability. This can then be changed in for example LACT.
+enable-amdgpu-oc: (kohega-kargs "amdgpu.ppfeaturemask=0xFFF7FFFF")
 
 # Add a Virtual Display from a EDID file
-virtual-display:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    echo "Enabling Virtual Dummy Display"
-
-    if ! rpm-ostree kargs | grep -q "drm.edid_firmware="; then
-      echo "Updating rpm-ostree kernel arguments"
-      sudo rpm-ostree kargs --append "drm.edid_firmware=HDMI-A-1:edid/dummy-new-2026-latest.bin video=HDMI-A-1:e"
-    else
-      echo "Already enabled"
-    fi
+virtual-display: (kohega-kargs "drm.edid_firmware=HDMI-A-1:edid/dummy-new-2026-latest.bin" "video=HDMI-A-1:e")
 
 # Add drives
 setup-fstab:
