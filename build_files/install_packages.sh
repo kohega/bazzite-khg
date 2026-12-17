@@ -133,7 +133,8 @@ LAYERED_PACKAGES=(
     ydotool
     kvantum
 )
-dnf5 install --setopt=install_weak_deps=False --allowerasing --enable-repo="*rpmfusion*" -y "${LAYERED_PACKAGES[@]}"
+# The new Bazzite base disables fedora-cisco-openh264; firefox needs mozilla-openh264 from it.
+dnf5 install --setopt=install_weak_deps=False --allowerasing --enable-repo="*rpmfusion*" --enable-repo=fedora-cisco-openh264 -y "${LAYERED_PACKAGES[@]}"
 
 log "Installing Citrix"
 /ctx/download-icaclient.sh
