@@ -185,7 +185,7 @@ setup-fstab:
     add_entry "92a4365b-522a-4375-a054-3d8f1e85f8d9" \
         "" \
         "#DATA" \
-        "UUID=92a4365b-522a-4375-a054-3d8f1e85f8d9   /data       btrfs   rw,noatime,lazytime,commit=120,compress-force=zstd:2,ssd,exec,space_cache=v2   0 0"
+        "UUID=92a4365b-522a-4375-a054-3d8f1e85f8d9   /data       btrfs   rw,nofail,noatime,lazytime,commit=120,compress-force=zstd:2,ssd,exec,space_cache=v2   0 0"
 
     add_entry "e2231536-a24b-428e-9f8c-ea456d43cb88" \
         "" \
@@ -313,9 +313,14 @@ restore-khg: install-system-flatpaks
 
 
     echo "" | sudo tee /etc/systemd/zram-generator.conf
-    for line in "unShaderBackgroundProcessingThreads 10" "@nClientDownloadEnableHTTP2PlatformLinux 0"; do
-        grep -qxF -- "$line" ~/.steam/steam/steam_dev.cfg 2> /dev/null || echo "$line" >> ~/.steam/steam/steam_dev.cfg
-    done
+    # ~/.steam/steam n'existe qu'après la première ouverture de Steam
+    if [[ -d ~/.steam/steam ]]; then
+        for line in "unShaderBackgroundProcessingThreads 10" "@nClientDownloadEnableHTTP2PlatformLinux 0"; do
+            grep -qxF -- "$line" ~/.steam/steam/steam_dev.cfg 2> /dev/null || echo "$line" >> ~/.steam/steam/steam_dev.cfg
+        done
+    else
+        echo "ATTENTION : steam_dev.cfg non écrit, ouvrir Steam une fois puis relancer cette recette"
+    fi
 
     interface=$(LC_ALL=C nmcli -t -f DEVICE,TYPE,STATE device | awk -F: '$2 == "ethernet" && $3 ~ /^connected/ { print $1; exit }')
     if [[ -n "$interface" ]]; then
@@ -332,9 +337,13 @@ restore-khg: install-system-flatpaks
     just setup-ssh
     sudo systemctl enable sshd
 
-    mkdir -p "$HOME/.var/app/org.prismlauncher.PrismLauncher/data"
-    rm -rf "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
-    ln -sfn "$HOME/.config/PrismLauncher" "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
+    prism="$HOME/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
+    mkdir -p "${prism%/*}"
+    # Un vrai dossier contient les mondes : le mettre de côté, ne jamais le supprimer
+    if [[ -d "$prism" && ! -L "$prism" ]]; then
+        mv -v "$prism" "$prism.bak-$(date +%Y%m%d-%H%M%S)"
+    fi
+    ln -sfn "$HOME/.local/share/PrismLauncher" "$prism"
 
     just install-discord-rpc
     just install-spotx

@@ -73,6 +73,9 @@ jobs:
         run: |
           just check
 
+      - name: Test playtime-sync
+        run: python3 -m unittest discover tests
+
       - name: Image Name
         id: image-name
         run: |
