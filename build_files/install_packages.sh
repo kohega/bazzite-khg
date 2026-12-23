@@ -114,7 +114,6 @@ LAYERED_PACKAGES=(
     audacity
     bleachbit
     scrcpy
-    virt-manager
     gh
     qbittorrent
     discord

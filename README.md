@@ -118,7 +118,6 @@ A non-Steam game has a different app ID on every device: shortcuts with the same
 ### System and development
 | Application | Description |
 |---|---|
-| virt-manager | Virtual machines (KVM/QEMU) |
 | gh | GitHub command line |
 | ydotool | Keyboard and mouse automation |
 | Gaze | Face authentication, an alternative to Windows Hello |
@@ -140,6 +139,8 @@ Run them with `ujust <recipe>`.
 | `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
 | `clean` | Remove unused container images and Flatpaks, clear rpm-ostree temporary files and cached metadata, empty `~/.cache`, trim system logs and drop the RAM cache |
+
+Virtual machines are not in the image. Bazzite's own `ujust setup-virtualization` installs virt-manager and QEMU as Flatpaks.
 
 ## Samba
 
