@@ -1,0 +1,9 @@
+[Unit]
+Description=Dofus manager (FPS, audio)
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/libexec/dofus-manager.py daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

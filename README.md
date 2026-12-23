@@ -118,7 +118,6 @@ A non-Steam game has a different app ID on every device: shortcuts with the same
 ### System and development
 | Application | Description |
 |---|---|
-| virt-manager | Virtual machines (KVM/QEMU) |
 | gh | GitHub command line |
 | ydotool | Keyboard and mouse automation |
 | Gaze | Face authentication, an alternative to Windows Hello |
@@ -136,10 +135,12 @@ Run them with `ujust <recipe>`.
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |
-| `dofus-manager` | Install or update the Dofus Manager in your home folder (`--help` for options, `--uninstall` to remove); `config`, `fps`, `audio`, `profile` and `reload` are passed to the installed `dofus` command. Give the main account once with `--main-id`; account icons go in `~/.local/share/dofus-icons/<ACCOUNT_ID>.png` and their names in the `[accounts]` section of `dofus config edit` |
+| `dofus-manager` | Set up the Dofus Manager for your user (`--help` for options, `--uninstall` to undo); the program itself is in the image; `config`, `fps`, `audio`, `profile` and `reload` are passed to the `dofus` command. Give the main account once with `--main-id`; account icons go in `~/.local/share/dofus-icons/<ACCOUNT_ID>.png` and their names in the `[accounts]` section of `dofus config edit` |
 | `fix-bt` | Restart the Bluetooth driver and service |
 | `fix-webcam` | Restart the webcam driver |
 | `clean` | Remove unused container images and Flatpaks, clear rpm-ostree temporary files and cached metadata, empty `~/.cache`, trim system logs and drop the RAM cache |
+
+Virtual machines are not in the image. Bazzite's own `ujust setup-virtualization` installs virt-manager and QEMU as Flatpaks.
 
 ## Samba
 

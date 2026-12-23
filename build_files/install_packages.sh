@@ -114,7 +114,6 @@ LAYERED_PACKAGES=(
     audacity
     bleachbit
     scrcpy
-    virt-manager
     gh
     qbittorrent
     discord
@@ -133,8 +132,11 @@ LAYERED_PACKAGES=(
     ydotool
     kvantum
 )
-# The new Bazzite base disables fedora-cisco-openh264; firefox needs mozilla-openh264 from it.
-dnf5 install --setopt=install_weak_deps=False --allowerasing --enable-repo="*rpmfusion*" --enable-repo=fedora-cisco-openh264 -y "${LAYERED_PACKAGES[@]}"
+# Firefox needs mozilla-openh264. Take the one matching Bazzite's openh264: the Cisco build
+# replaces openh264 and libheif, which loses the HEIC decoder
+dnf5 install --setopt=install_weak_deps=False --enable-repo=fedora-multimedia -y mozilla-openh264
+# No --allowerasing: the build must fail rather than remove packages of the base image
+dnf5 install --setopt=install_weak_deps=False --enable-repo="*rpmfusion*" -y "${LAYERED_PACKAGES[@]}"
 
 log "Installing Citrix"
 /ctx/download-icaclient.sh

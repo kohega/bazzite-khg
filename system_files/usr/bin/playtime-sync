@@ -234,6 +234,8 @@ def merge(local_db: Path, remote_db: Path, dry_run: bool, quiet: bool = False) -
     conn = connect(local_db)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        # Avant l'import : l'écart local doit exister pour être comparé à celui de l'autre appareil
+        drifts = record_drift(conn, quiet)
         local: dict[str, list[tuple]] = {}
         for row in conn.execute("SELECT date_time, duration, game_id, migrated FROM play_time"):
             local.setdefault(row[2], []).append(row)
@@ -245,6 +247,9 @@ def merge(local_db: Path, remote_db: Path, dry_run: bool, quiet: bool = False) -
             if (game_id, date_time, duration) in local_keys:
                 continue
             rows = local.setdefault(game_id, [])
+            # Même écart sur les deux appareils : ils viennent de la même vieille base
+            if row[3] == DRIFT_SOURCE and any(r[3] == DRIFT_SOURCE and abs(r[1] - duration) < 1 for r in rows):
+                continue
             if is_session(duration, row[3]):
                 # Seules les sessions locales que l'autre appareil n'a pas sont en concurrence :
                 # il prend la même décision dans l'autre sens
@@ -283,7 +288,6 @@ def merge(local_db: Path, remote_db: Path, dry_run: bool, quiet: bool = False) -
                 (date_time, duration, game_id, migrated),
             )
             add_to_total(conn, game_id, duration)
-        drifts = record_drift(conn, quiet)
         linked = import_associations(conn, associations, names, quiet)
         hashed = import_checksums(conn, checksums, names)
 
@@ -529,9 +533,13 @@ def sync(dry_run: bool) -> int:
         )
         for other in others:
             log(f"[{steam_id}] import depuis {other.stem}")
-            if not dry_run and merge(local_db, other, dry_run=True, quiet=True):
-                backup(local_db, steam_id)
-            merge(local_db, other, dry_run)
+            try:
+                if not dry_run and merge(local_db, other, dry_run=True, quiet=True):
+                    backup(local_db, steam_id)
+                merge(local_db, other, dry_run)
+            except sqlite3.Error as e:
+                # Base abîmée ou d'une autre version du plugin : les autres appareils passent quand même
+                log(f"  import impossible, appareil ignoré : {e}")
 
         shortcuts = local_shortcuts(steam_id)
         if organize_groups(local_db, shortcuts, dry_run=True, quiet=True):

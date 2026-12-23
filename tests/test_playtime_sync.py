@@ -9,6 +9,7 @@ import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from unittest import mock
 
 # No __pycache__ next to the script: system_files is copied into the image
 sys.dont_write_bytecode = True
@@ -94,6 +95,52 @@ class Overlap(unittest.TestCase):
         sessions, total = self.merge([("2026-01-01T10:00:00", 3600)], [("2026-01-01T10:00:00", 3600)])
         self.assertEqual(sessions, [("2026-01-01T10:00:00", 3600)])
         self.assertEqual(total, 3600)
+
+
+class Sync(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        ps.SYNC_DIR = self.root / "sync"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def db(self, device):
+        return self.root / device / "users/1/storage.db"
+
+    def add(self, device, sessions, total=None):
+        self.db(device).parent.mkdir(parents=True)
+        make_db(self.db(device), sessions)
+        if total is not None:
+            conn = sqlite3.connect(self.db(device))
+            conn.execute("UPDATE overall_time SET duration = ?", (total,))
+            conn.commit()
+            conn.close()
+
+    def sync(self, device):
+        ps.PLAYTIME_DATA = self.root / device
+        ps.PLAYTIME_USERS = self.root / device / "users"
+        ps.STATE_DIR = self.root / device / "state"
+        with mock.patch.dict("os.environ", PLAYTIME_SYNC_NAME=device), mock.patch.object(ps, "log"):
+            ps.sync(dry_run=False)
+
+    def test_same_old_drift_on_two_devices_counts_once(self):
+        for device in ("a", "b"):
+            self.add(device, [("2026-01-01T10:00:00", 3600)], total=7200)
+        for device in ("a", "b") * 3:
+            self.sync(device)
+        self.assertEqual([read(self.db(d))[1] for d in ("a", "b")], [7200, 7200])
+
+    def test_unreadable_device_does_not_block_the_others(self):
+        self.add("me", [("2026-01-01T10:00:00", 3600)])
+        shared = self.root / "sync/1"
+        shared.mkdir(parents=True)
+        (shared / "a-broken.db").write_text("not a database, but long enough to be read as one" * 20)
+        make_db(shared / "b-good.db", [("2026-01-03T10:00:00", 7200)])
+        self.sync("me")
+        self.assertEqual(read(self.db("me"))[1], 10800)
+        self.assertTrue((shared / "me.db").is_file())
 
 
 class Backup(unittest.TestCase):
