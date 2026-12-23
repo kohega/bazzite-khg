@@ -89,7 +89,8 @@ fix-bt:
 
     echo "Fixing Bluetooth..."
     sudo rfkill unblock all
-    sudo rmmod btusb
+    # Unlike rmmod, succeeds when the module is not loaded
+    sudo modprobe -r btusb
     sudo modprobe btusb
     sudo systemctl restart bluetooth
     echo "Bluetooth fix complete."
@@ -101,7 +102,7 @@ fix-webcam:
     trap '[[ $BASH_COMMAND != echo* ]] && echo "+ $BASH_COMMAND"' DEBUG
 
     echo "Fixing Webcam..."
-    sudo rmmod uvcvideo
+    sudo modprobe -r uvcvideo
     sudo modprobe uvcvideo
     echo "Webcam fix complete."
 
@@ -302,7 +303,6 @@ restore-khg: install-system-flatpaks
     chezmoi init --apply kohega/dotfiles
 
     sudo loginctl enable-linger kohega
-    sudo usermod -aG kvm,libvirt kohega
     sudo setsebool -P container_use_dri_devices 1
     sudo timedatectl set-local-rtc '0'
     sudo systemctl disable NetworkManager-wait-online.service

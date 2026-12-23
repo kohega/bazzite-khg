@@ -1,0 +1,3 @@
+#!/bin/sh
+# Commande courte de Dofus Manager
+exec /usr/bin/python3 /usr/libexec/dofus-manager.py "$@"
