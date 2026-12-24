@@ -42,7 +42,7 @@ The screen profile scripts in [`system_files/usr/bin`](system_files/usr/bin) are
 | `screenprofilerswap` | Load the screen profile matching the last Sunshine resolution, with HDR following the Moonlight client, and set the MangoHud FPS limit |
 | `screenprofilertv` | Switch to the TV profile, open Steam Big Picture, then switch to the HDMI audio |
 | `screenprofilerback` | Restore the native profile and FPS limit |
-| `gamingctl start\|stop\|toggle` | Switch to my TV couch gaming mode and back: `start` also switches the TCL TV to HDMI 1 over ADB once it is on, `stop` also restores the desktop audio output and closes Big Picture. Private log in `~/.local/state/gamingctl/gamingctl.log` |
+| `gamingctl start\|stop\|toggle` | Switch to my TV couch gaming mode and back: `start` also turns the TCL TV on over Wi-Fi, even from standby, and switches it to HDMI 1 ([TV settings](#tv-settings)), `stop` also restores the desktop audio output and closes Big Picture. Private log in `~/.local/state/gamingctl/gamingctl.log` |
 | `hdr-on <command>` | Wrapper with Proton Wayland and HDR enabled |
 | `boot-windows` | Reboot once into Windows |
 | `pwrate` | Change the PipeWire sample rate |
@@ -50,6 +50,17 @@ The screen profile scripts in [`system_files/usr/bin`](system_files/usr/bin) are
 | `playtime-sync [--dry-run]` | Merge the [Decky PlayTime](https://github.com/0u73r-h34v3n/SDH-PlayTime) sessions of my devices through Syncthing |
 
 The **Retour bureau** application runs `gamingctl stop`: add it to Steam as a non-Steam game to leave TV mode with the controller.
+
+### TV settings
+
+`gamingctl start` wakes the TV with Wake-on-LAN, then sends it commands over ADB. In standby only its Wi-Fi listens (its USB Ethernet adapter is off), so the TV needs:
+
+- ADB debugging, accepted once for this PC
+- Wi-Fi connected, with a DHCP reservation for the address in `/usr/libexec/screenprofiler/tv.sh`
+- Wi-Fi kept on next to Ethernet: `adb shell settings put global wifi_always_requested 1`
+- the "Optimisée" energy mode (`moderate_energy_use`): "Faible" turns network wake off. If the TV hides that menu: `adb shell content call --uri content://com.android.tv.settings.device.eco.energymodes --method setEnergyMode --arg moderate_energy_use`
+
+Without them, `gamingctl start` still works: turn the TV on with the remote within 30 seconds.
 
 ### PlayTime sync
 

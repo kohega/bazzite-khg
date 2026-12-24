@@ -145,8 +145,10 @@ case "$action" in
 
         save_desktop_sink
 
-        # TV en parallèle : son réveil peut prendre plusieurs secondes, et
-        # un échec ne fait qu'un avertissement (allumage à la télécommande)
+        # Un échec ne fait qu'un avertissement (allumage à la télécommande)
+        tv_wake
+
+        # Changement d'entrée en parallèle : il peut prendre plusieurs secondes
         tv_switch_to_pc &
         tv_pid=$!
 
