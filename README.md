@@ -103,7 +103,7 @@ A non-Steam game has a different app ID on every device: shortcuts with the same
 | Audacity | Audio editor |
 | LSP plugins | Audio effect plugins (LV2) |
 | OmniRCM | Nintendo Switch payload injector |
-| scrcpy | Control an Android device from the PC |
+| scrcpy | Control an Android device from the PC (Homebrew, installed by `ujust restore-khg`) |
 
 ### KDE applications
 | Application | Description |

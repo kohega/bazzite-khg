@@ -298,6 +298,7 @@ restore-khg: install-system-flatpaks
     #!/usr/bin/env bash
     set -euo pipefail
     command -v chezmoi >/dev/null || brew install chezmoi
+    command -v scrcpy >/dev/null || brew install scrcpy
     gh auth status > /dev/null 2>&1 || gh auth login
 
     chezmoi init --apply kohega/dotfiles
