@@ -12,7 +12,7 @@ TV_ETH_IP="192.168.1.40"
 TV_INPUT_ID="com.tcl.tvinput/.TvPassThroughService/HW15"
 TV_INPUT_URI="content://android.media.tv/passthrough/${TV_INPUT_ID//\//%2F}"
 # Attente max du réveil par le réseau, puis de l'allumage à la télécommande
-TV_WAKE_WAIT=12
+TV_WAKE_WAIT=20
 TV_REMOTE_WAIT=30
 
 # Serveur adb à part, neuf à chaque essai : l'habituel garde ~30 s les
@@ -49,8 +49,8 @@ tv_turn_on() {
             "${TV_ADB_CMD[@]}" start-server < /dev/null > /dev/null 2>&1 9>&-
 
             TV_ADB="$ip:5555"
-            if timeout 4 "${TV_ADB_CMD[@]}" connect "$TV_ADB" 2>&1 | grep -q "connected to" &&
-                timeout 4 "${TV_ADB_CMD[@]}" -s "$TV_ADB" wait-for-device &&
+            if timeout 2 "${TV_ADB_CMD[@]}" connect "$TV_ADB" 2>&1 | grep -q "connected to" &&
+                timeout 2 "${TV_ADB_CMD[@]}" -s "$TV_ADB" wait-for-device &&
                 tv_adb shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; then
                 return 0
             fi
