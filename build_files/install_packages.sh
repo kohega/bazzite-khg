@@ -46,7 +46,6 @@ COPR_REPOS=(
     faugus/faugus-launcher
     atim/heroic-games-launcher
     #lnvso/heroic-games-launcher
-    zeno/scrcpy
     pvermeer/sunshine
 )
 for repo in "${COPR_REPOS[@]}"; do
@@ -113,7 +112,6 @@ LAYERED_PACKAGES=(
     kodi-inputstream-adaptive
     audacity
     bleachbit
-    scrcpy
     gh
     qbittorrent
     discord
