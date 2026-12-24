@@ -1,0 +1,29 @@
+// Caps Lock gives the Shift level on every AZERTY key (digits, ù→%, ,→?…)
+// without latching Shift, so Shift+wheel and Shift+click are not triggered.
+partial alphanumeric_keys
+xkb_symbols "capslock_shiftlevel" {
+    key.type[group1] = "FOUR_LEVEL_SEMIALPHABETIC";
+
+    // No symbol defined: only the key type changes
+    key <AE01> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE02> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE03> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE04> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE05> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE06> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE07> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE08> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE09> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE10> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE11> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AE12> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AD11> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AD12> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AC11> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <BKSL> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <LSGT> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AB07> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AB08> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AB09> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+    key <AB10> { [ NoSymbol, NoSymbol, NoSymbol, NoSymbol ] };
+};

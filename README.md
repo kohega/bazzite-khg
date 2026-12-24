@@ -18,6 +18,7 @@ rpm-ostree rebase ostree-unverified-registry:ghcr.io/kohega/bazzite-khg:pinned  
 - Mount points `/data`, `/videos`, `/games` and `/freebox`
 - Services enabled: Podman socket, Syncthing, ZeroTier, LACT, Samba, TuneD and automatic updates (uupd)
 - Wake-on-LAN on `enp*s0` network interfaces
+- Caps Lock types the Shift character of every AZERTY key, like on Windows (digits, `%`, `?`…), without holding Shift, so Shift+wheel and Shift+click stay off (XKB option `khg:capslock_shiftlevel` in `/usr/share/xkeyboard-config.d/khg`, KDE default `kxkbrc`)
 - udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
 - EDID file for a virtual display for Sunshine, dumped from my TV, up to 4K120 HDR10+/DV:
     - 1280x720@120

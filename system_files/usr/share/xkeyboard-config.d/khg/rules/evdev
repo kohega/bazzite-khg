@@ -1,0 +1,4 @@
+! include %S/evdev
+
+! option = symbols
+  khg:capslock_shiftlevel = +khg(capslock_shiftlevel)
