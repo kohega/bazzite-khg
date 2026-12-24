@@ -553,7 +553,9 @@ def run_daemon():
                      on_bus, None, None)
     sub = None
     try:
-        sub = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE)
+        # LC_ALL=C : pactl traduit ses messages, on_pactl attend le texte anglais
+        sub = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE,
+                               env={**os.environ, "LC_ALL": "C"})
         GLib.io_add_watch(sub.stdout.fileno(), GLib.PRIORITY_DEFAULT,
                           GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_pactl)
     except OSError as e:
