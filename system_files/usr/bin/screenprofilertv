@@ -29,8 +29,14 @@ if pgrep -u "$USER" -x steam > /dev/null 2>&1; then
   "${BAZZITE_STEAM_BIN}" steam://open/bigpicture > /dev/null 2>&1 &
   echo "Big Picture demandé (PID: $!)."
 else
-  /usr/bin/bazzite-steam-bpm > /dev/null 2>&1 &
-  echo "bazzite-steam-bpm launched successfully (PID: $!)."
+  # Lancé par la session du bureau : par SSH, Steam et ses jeux n'auraient ni le
+  # thème KDE ni les variables de ~/.config/environment.d (FSR4…).
+  # ExitType=cgroup : Steam reste ouvert même si le script de départ se termine
+  if systemd-run --user --quiet --collect -p ExitType=cgroup /usr/bin/bazzite-steam-bpm; then
+    echo "bazzite-steam-bpm lancé."
+  else
+    echo "[screenprofilertv] WARNING: Steam Big Picture non lancé" >&2
+  fi
 fi
 
 # La sortie audio peut mettre quelques secondes à apparaître
