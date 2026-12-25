@@ -13,6 +13,10 @@ gh workflow run build.yml --repo kohega/bazzite-khg -f base_tag=stable-45.202611
 rpm-ostree rebase ostree-unverified-registry:ghcr.io/kohega/bazzite-khg:pinned   # back: ...:latest
 ```
 
+### Image layers
+
+After the build, [chunkah](https://github.com/coreos/chunkah) splits the image into layers by content (one per package or group of packages), like Bazzite does. An update then downloads only the layers whose content changed, not the whole build. The build pushes chunkah's output as is with skopeo, so an unchanged layer keeps its digest. For that, `build_files/reset-mtimes.sh` sets the time of every file the build changed to 1970. The `Update size` step of the build prints how much a PC on the published image will download.
+
 ## System changes
 
 - Mount points `/data`, `/videos`, `/games` and `/freebox`
@@ -20,7 +24,7 @@ rpm-ostree rebase ostree-unverified-registry:ghcr.io/kohega/bazzite-khg:pinned  
 - Wake-on-LAN on `enp*s0` network interfaces
 - Caps Lock types the Shift character of every AZERTY key, like on Windows (digits, `%`, `?`…), without holding Shift, so Shift+wheel and Shift+click stay off (XKB option `khg:capslock_shiftlevel` in `/usr/share/xkeyboard-config.d/khg`, KDE default `kxkbrc`)
 - udev rules for the Nintendo Switch in RCM mode and for Xbox controller LEDs
-- EDID file for a virtual display for Sunshine, dumped from my TV, up to 4K120 HDR10+/DV:
+- EDID file for a virtual display, dumped from my TV, up to 4K120 HDR10+/DV. Unused for now, as punktfunk makes its own virtual display; `ujust virtual-display` puts it in the PC's own initramfs:
     - 1280x720@120
     - 1280x800@60/120
     - 1920x1080@60/120/240
@@ -143,7 +147,7 @@ Run them with `ujust <recipe>`.
 | `restore-khg` | Restore the main PC (dotfiles, services, firewall, setup recipes) |
 | `install-system-flatpaks` | Install the [Flatpak list](system_files/usr/share/kohega/flatpaks) |
 | `install-appimages` | Install the [AppImage list](system_files/usr/share/kohega/appimages) through Gear Lever |
-| `virtual-display` | Add a virtual display from the EDID file |
+| `virtual-display` | Add a virtual display from the EDID file: sets the kernel arguments and has this PC rebuild its initramfs at every update, so `ujust update` uses rpm-ostree instead of bootc (`sudo rpm-ostree initramfs --disable` to stop) |
 | `enable-amdgpu-oc` | Enable AMD GPU overclocking |
 | `install-spotx` | Patch the Spotify Flatpak with SpotX |
 | `install-discord-rpc` | Install the Discord Flatpak RPC bridge |

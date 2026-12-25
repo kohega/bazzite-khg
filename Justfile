@@ -127,12 +127,15 @@ build $target_image=image_name $tag=default_tag:
     podman build "${PODMAN_BUILD_ARGS[@]}" .
 
 # Split the image for smaller updates (New)!
-rechunk $target_image=image_name $tag=default_tag:
+# With oci_dir, the split image stays there as an OCI layout, for skopeo, instead of going back into podman
+rechunk $target_image=image_name $tag=default_tag $oci_dir="":
     #!/usr/bin/env bash
 
     set -xeuo pipefail
 
-    # TODO: pin chunkah image to hash once mature enough
+    # chunkah v0.7.1, pinned by digest (Bazzite pins its own in build.py)
+    CHUNKAH_IMAGE="quay.io/coreos/chunkah:v0.7.1@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523"
+
     # You may run into space issues on github runners as we are making a
     # complete copy of the image, which likely has no shared layers, unless your
     # base image is also using chunkah
@@ -149,18 +152,24 @@ rechunk $target_image=image_name $tag=default_tag:
       --mount=type=image,src="${target_image}:${tag}",target=/chunkah \
       -v "${CHUNKAH_CONFIG_FILE}:/chunkah-config.json:ro,Z" \
       -v "${CHUNKAH_OUTPUT_DIR}:/run/out:Z" \
-      quay.io/coreos/chunkah:latest \
+      "${CHUNKAH_IMAGE}" \
       build \
       --verbose \
       --compressed \
-      --max-layers 128 \
+      --max-layers 256 \
       --prune /sysroot/ \
       --label ostree.commit- --label ostree.final-diffid- \
       --config /chunkah-config.json \
       --output oci:/run/out/chunked
 
-    CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_OUTPUT_DIR}/chunked")"
-    podman tag "${CHUNKED_IMAGE}" "${target_image}:${tag}"
+    if [[ -n "${oci_dir}" ]]; then
+      # build.yml pushes this layout with skopeo, which keeps chunkah's compressed layers:
+      # no import into podman (3 to 5 min on the runner), no second compression
+      mv "${CHUNKAH_OUTPUT_DIR}/chunked" "${oci_dir}"
+    else
+      CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_OUTPUT_DIR}/chunked")"
+      podman tag "${CHUNKED_IMAGE}" "${target_image}:${tag}"
+    fi
 
 # Split the image for smaller updates (Classical)!
 ostree-rechunk $target_image=image_name $tag=default_tag:
