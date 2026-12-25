@@ -111,6 +111,15 @@ jobs:
             ${IMAGE_NAME} \
             ${DEFAULT_TAG}
 
+      # Content-based layers, like Bazzite (https://github.com/coreos/chunkah): an update downloads
+      # the layers whose content changed, instead of the whole layer of build.sh
+      - name: Rechunk with chunkah
+        id: rechunk
+        run: |
+          just rechunk \
+            ${IMAGE_NAME} \
+            ${DEFAULT_TAG}
+
       - name: Generate Build Tags
         id: gen-build-tags
         run: |
@@ -131,6 +140,36 @@ jobs:
             "${IMAGE_NAME}" \
             "${DEFAULT_TAG}" \
             "${ALIAS_TAGS}"
+
+      # What a PC on the published image downloads to update: the layers that image does not have.
+      # Information only: a failure here does not stop the push
+      - name: Update size
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          local_image="containers-storage:localhost/${IMAGE_NAME}:${DEFAULT_TAG}"
+          published="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
+          skopeo inspect --raw "${local_image}" > "${RUNNER_TEMP}/manifest.json"
+          skopeo inspect --config "${local_image}" > "${RUNNER_TEMP}/config.json"
+          if ! skopeo inspect --config "docker://${published}" > "${RUNNER_TEMP}/published.json"; then
+            echo "No published ${published}: everything is new"
+            echo '{"rootfs": {"diff_ids": []}}' > "${RUNNER_TEMP}/published.json"
+          fi
+          # Layers are compared by uncompressed digest; sizes are the compressed ones
+          jq -rn --arg published "${published}" \
+            --slurpfile m "${RUNNER_TEMP}/manifest.json" \
+            --slurpfile c "${RUNNER_TEMP}/config.json" \
+            --slurpfile p "${RUNNER_TEMP}/published.json" '
+            $m[0].layers as $sizes | $c[0].rootfs.diff_ids as $ids | $p[0].rootfs.diff_ids as $old
+            | [$c[0].history[] | select(.empty_layer | not) | .comment // .created_by // ""] as $names
+            | [range($ids | length) | {id: $ids[.], size: $sizes[.].size, name: $names[.]}] as $layers
+            | [$layers[] | select(.id | IN($old[]) | not)] as $new
+            | "\($layers | length) layers, \(($layers | length) - ($new | length)) already in \($published)",
+              "To download: \(($new | map(.size) | add // 0) / 1e6 | round) MB in \($new | length) layers (whole image: \(($layers | map(.size) | add) / 1e6 | round) MB)",
+              ($new | sort_by(-.size) | .[] | "  \(.size / 1e6 * 10 | round / 10) MB  \(.name)"),
+              "::group::All layers",
+              ($layers[] | "\(.id) \(.size) \(.name)"),
+              "::endgroup::"'
 
       # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
       # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work

@@ -164,8 +164,21 @@ kohega-kargs +args:
 # Enable AMD GPU overclocking capability. This can then be changed in for example LACT.
 enable-amdgpu-oc: (kohega-kargs "amdgpu.ppfeaturemask=0xFFF7FFFF")
 
-# Add a Virtual Display from a EDID file
+# Add a Virtual Display from a EDID file. The image keeps Bazzite's initramfs: this PC rebuilds
+# its own at every update to add the EDID (kohega-edid.conf), so ujust update uses rpm-ostree.
+# Undo: sudo rpm-ostree initramfs --disable, then delete the two kernel arguments
 virtual-display: (kohega-kargs "drm.edid_firmware=HDMI-A-1:edid/dummy-new-2026-latest.bin" "video=HDMI-A-1:e")
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # The first deployment is the one the next boot starts
+    if [[ "$(rpm-ostree status --json | jq '.deployments[0]["regenerate-initramfs"]')" == true ]]; then
+      echo "This PC already rebuilds its initramfs"
+    else
+      echo "Rebuilding the initramfs on this PC, with the EDID"
+      sudo rpm-ostree initramfs --enable
+    fi
+    echo "Reboot to use the virtual display"
 
 # Add drives
 setup-fstab:

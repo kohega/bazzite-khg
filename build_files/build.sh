@@ -55,10 +55,16 @@ systemctl --global enable syncthing.service playtime-sync.timer firefox-langpack
 log "Adding personal just recipes"
 echo "import \"/usr/share/kohega/just/kohega.just\"" >> /usr/share/ublue-os/justfile
 
-log "Rebuild initramfs"
-echo_group /ctx/build-initramfs.sh
+# The image keeps Bazzite's initramfs: rebuilding it only added the EDID, which no PC uses
+# (punktfunk makes its own virtual display). ujust virtual-display rebuilds it on the PC instead
+#log "Rebuild initramfs"
+#echo_group /ctx/build-initramfs.sh
 
 log "Post build cleanup"
 echo_group /ctx/cleanup.sh
+
+# Last, so nothing changes a file after its time is reset
+log "Reset modification times"
+echo_group /ctx/reset-mtimes.sh
 
 log "Build complete"
