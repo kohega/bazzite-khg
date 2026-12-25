@@ -137,6 +137,7 @@ A non-Steam game has a different app ID on every device: shortcuts with the same
 | gh | GitHub command line |
 | ydotool | Keyboard and mouse automation |
 | Gaze | Face authentication, an alternative to Windows Hello |
+| PyQt6 | Qt 6 for Python apps, built on the system Qt (native style) |
 
 ## ujust recipes
 

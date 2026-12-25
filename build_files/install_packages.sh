@@ -129,6 +129,8 @@ LAYERED_PACKAGES=(
     gaze-kde
     ydotool
     kvantum
+    # PyQt6 built on the system Qt, so Python apps get Kvantum and the KDE dialogs (pip/Homebrew ship their own Qt)
+    python3-pyqt6-base
 )
 # Firefox needs mozilla-openh264. Take the one matching Bazzite's openh264: the Cisco build
 # replaces openh264 and libheif, which loses the HEIC decoder
