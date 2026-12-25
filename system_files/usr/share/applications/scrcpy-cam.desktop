@@ -2,6 +2,7 @@
 Comment=Display and control your Android device
 Exec=scrcpy --v4l2-sink=/dev/video0 --no-video-playback --no-audio --video-bit-rate=16M --video-codec=h264 --orientation=270
 GenericName=Android Remote Control
+Categories=Utility;
 Icon=scrcpy
 Name=scrcpy-cam
 NoDisplay=false
