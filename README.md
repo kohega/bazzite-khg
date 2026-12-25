@@ -15,7 +15,7 @@ rpm-ostree rebase ostree-unverified-registry:ghcr.io/kohega/bazzite-khg:pinned  
 
 ### Image layers
 
-After the build, [chunkah](https://github.com/coreos/chunkah) splits the image into layers by content (one per package or group of packages), like Bazzite does. An update then downloads only the layers whose content changed, not the whole build. For that, `build_files/reset-mtimes.sh` sets the time of every file the build changed to 1970. The `Update size` step of the build prints how much a PC on the published image will download.
+After the build, [chunkah](https://github.com/coreos/chunkah) splits the image into layers by content (one per package or group of packages), like Bazzite does. An update then downloads only the layers whose content changed, not the whole build. The build pushes chunkah's output as is with skopeo, so an unchanged layer keeps its digest. For that, `build_files/reset-mtimes.sh` sets the time of every file the build changed to 1970. The `Update size` step of the build prints how much a PC on the published image will download.
 
 ## System changes
 

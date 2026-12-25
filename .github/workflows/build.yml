@@ -113,12 +113,14 @@ jobs:
 
       # Content-based layers, like Bazzite (https://github.com/coreos/chunkah): an update downloads
       # the layers whose content changed, instead of the whole layer of build.sh
+      # The split image stays in ${RUNNER_TEMP}/chunked (OCI layout), which Push To GHCR sends as is
       - name: Rechunk with chunkah
         id: rechunk
         run: |
           just rechunk \
             ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+            ${DEFAULT_TAG} \
+            "${RUNNER_TEMP}/chunked"
 
       - name: Generate Build Tags
         id: gen-build-tags
@@ -131,39 +133,29 @@ jobs:
           echo "${alias_tags}"
           echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
 
-      - name: Tag Image
-        id: tag-images
-        env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
-        run: |
-          just tag-images \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}" \
-            "${ALIAS_TAGS}"
-
       # What a PC on the published image downloads to update: the layers that image does not have.
       # Information only: a failure here does not stop the push
       - name: Update size
         continue-on-error: true
         run: |
           set -euo pipefail
-          local_image="containers-storage:localhost/${IMAGE_NAME}:${DEFAULT_TAG}"
+          oci="${RUNNER_TEMP}/chunked"
           published="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
-          # skopeo alone may not unshare on the runner (AppArmor): podman unshare enters the namespace of the storage
-          podman unshare skopeo inspect --raw "${local_image}" > "${RUNNER_TEMP}/manifest.json"
-          podman unshare skopeo inspect --config "${local_image}" > "${RUNNER_TEMP}/config.json"
-          if ! skopeo inspect --config "docker://${published}" > "${RUNNER_TEMP}/published.json"; then
+          manifest="${oci}/blobs/sha256/$(jq -r '.manifests[0].digest | ltrimstr("sha256:")' "${oci}/index.json")"
+          config="${oci}/blobs/sha256/$(jq -r '.config.digest | ltrimstr("sha256:")' "${manifest}")"
+          if ! skopeo inspect --raw "docker://${published}" > "${RUNNER_TEMP}/published.json"; then
             echo "No published ${published}: everything is new"
-            echo '{"rootfs": {"diff_ids": []}}' > "${RUNNER_TEMP}/published.json"
+            echo '{"layers": []}' > "${RUNNER_TEMP}/published.json"
           fi
-          # Layers are compared by uncompressed digest; sizes are the compressed ones
+          # Same test as the PCs: a layer is downloaded when its digest is not in the published manifest
           jq -rn --arg published "${published}" \
-            --slurpfile m "${RUNNER_TEMP}/manifest.json" \
-            --slurpfile c "${RUNNER_TEMP}/config.json" \
+            --slurpfile m "${manifest}" \
+            --slurpfile c "${config}" \
             --slurpfile p "${RUNNER_TEMP}/published.json" '
-            $m[0].layers as $sizes | $c[0].rootfs.diff_ids as $ids | $p[0].rootfs.diff_ids as $old
-            | [$c[0].history[] | select(.empty_layer | not) | .comment // .created_by // ""] as $names
-            | [range($ids | length) | {id: $ids[.], size: $sizes[.].size, name: $names[.]}] as $layers
+            [$c[0].history[] | select(.empty_layer | not) | .comment // .created_by // ""] as $names
+            | [$m[0].layers | to_entries[] | {id: .value.digest, size: .value.size,
+                name: (.value.annotations["org.chunkah.component"] // $names[.key])}] as $layers
+            | [$p[0].layers[].digest] as $old
             | [$layers[] | select(.id | IN($old[]) | not)] as $new
             | "\($layers | length) layers, \(($layers | length) - ($new | length)) already in \($published)",
               "To download: \(($new | map(.size) | add // 0) / 1e6 | round) MB in \($new | length) layers (whole image: \(($layers | map(.size) | add) / 1e6 | round) MB)",
@@ -189,11 +181,14 @@ jobs:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
         run: |
           set -euox pipefail
+          # chunkah's layout as is: layers already on ghcr.io are skipped, the others keep chunkah's
+          # compression, so an unchanged layer keeps its digest from one build to the next
           for tag in ${ALIAS_TAGS}; do
-            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
+            skopeo copy --retry-times 3 --digestfile "${RUNNER_TEMP}/digestfile" \
+              "oci:${RUNNER_TEMP}/chunked" "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}"
           done
 
-          digest=$(< /tmp/digestfile)
+          digest=$(< "${RUNNER_TEMP}/digestfile")
 
           echo "digest=${digest}" >> $GITHUB_OUTPUT
 

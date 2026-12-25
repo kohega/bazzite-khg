@@ -127,7 +127,8 @@ build $target_image=image_name $tag=default_tag:
     podman build "${PODMAN_BUILD_ARGS[@]}" .
 
 # Split the image for smaller updates (New)!
-rechunk $target_image=image_name $tag=default_tag:
+# With oci_dir, the split image stays there as an OCI layout, for skopeo, instead of going back into podman
+rechunk $target_image=image_name $tag=default_tag $oci_dir="":
     #!/usr/bin/env bash
 
     set -xeuo pipefail
@@ -161,8 +162,14 @@ rechunk $target_image=image_name $tag=default_tag:
       --config /chunkah-config.json \
       --output oci:/run/out/chunked
 
-    CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_OUTPUT_DIR}/chunked")"
-    podman tag "${CHUNKED_IMAGE}" "${target_image}:${tag}"
+    if [[ -n "${oci_dir}" ]]; then
+      # build.yml pushes this layout with skopeo, which keeps chunkah's compressed layers:
+      # no import into podman (3 to 5 min on the runner), no second compression
+      mv "${CHUNKAH_OUTPUT_DIR}/chunked" "${oci_dir}"
+    else
+      CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_OUTPUT_DIR}/chunked")"
+      podman tag "${CHUNKED_IMAGE}" "${target_image}:${tag}"
+    fi
 
 # Split the image for smaller updates (Classical)!
 ostree-rechunk $target_image=image_name $tag=default_tag:
