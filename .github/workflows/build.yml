@@ -149,8 +149,9 @@ jobs:
           set -euo pipefail
           local_image="containers-storage:localhost/${IMAGE_NAME}:${DEFAULT_TAG}"
           published="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
-          skopeo inspect --raw "${local_image}" > "${RUNNER_TEMP}/manifest.json"
-          skopeo inspect --config "${local_image}" > "${RUNNER_TEMP}/config.json"
+          # skopeo alone may not unshare on the runner (AppArmor): podman unshare enters the namespace of the storage
+          podman unshare skopeo inspect --raw "${local_image}" > "${RUNNER_TEMP}/manifest.json"
+          podman unshare skopeo inspect --config "${local_image}" > "${RUNNER_TEMP}/config.json"
           if ! skopeo inspect --config "docker://${published}" > "${RUNNER_TEMP}/published.json"; then
             echo "No published ${published}: everything is new"
             echo '{"rootfs": {"diff_ids": []}}' > "${RUNNER_TEMP}/published.json"
