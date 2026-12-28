@@ -122,6 +122,7 @@ LAYERED_PACKAGES=(
     kdepim-addons
     akonadi
     lsp-plugins-lv2
+    pipewire-module-filter-chain-lv2
     sunshine-beta
     zerotier-one
     gaze
